@@ -38,7 +38,8 @@ const git = (args, opts = {}) => exec("git", [...READ, ...args], { cwd: S.root, 
 const gitAct = (args, timeout = 120000) =>
   exec("sh", ["-c", 'GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never exec git "$@"', "sh", ...args], { cwd: S.root, on: S.on, timeout });
 
-const stamp = () => `${S.root}|${S.st?.oid}|${S.st?.head}|${S.st?.upstream}|${S.st?.ahead}|${S.st?.behind}|${S.st?.files.length}|${S.error}|${S.busy}|${S.msg?.at}|${S.fetchedAt}`;
+// Files by state too: staging a file changes its XY, not the count.
+const stamp = () => `${S.root}|${S.st?.oid}|${S.st?.head}|${S.st?.upstream}|${S.st?.ahead}|${S.st?.behind}|${S.st?.files.map((f) => f.xy + f.path).join("\0")}|${S.error}|${S.busy}|${S.msg?.at}|${S.fetchedAt}`;
 
 // ── Status ────────────────────────────────────────────────────────────────────
 
@@ -59,6 +60,12 @@ function parseStatus(out) {
   }
   return st;
 }
+
+/** In the index (Staged Changes) / in the work tree (Changes). Porcelain v2 writes "." for "same". */
+export const isStaged = (f) => f.xy !== "??" && f.xy !== "UU" && f.xy[0] !== ".";
+export const isUnstaged = (f) => f.xy === "??" || f.xy === "UU" || f.xy[1] !== ".";
+
+const readStatus = async (untracked = "no") => parseStatus((await git(["status", "--porcelain=v2", "--branch", "-z", `--untracked-files=${untracked}`])).stdout);
 
 /** GitHub owner/repo from a remote URL (https, ssh, scp-style), else null. */
 export function githubOf(url) {
@@ -381,6 +388,38 @@ function explain(r, what) {
 const ok = (text) => ({ kind: "ok", text, at: Date.now() });
 const fail = (text, retry) => ({ kind: "error", text, at: Date.now(), retry });
 
+/** VS Code's Sync Changes: pull (rebasing your commits on top if both sides moved), then push.
+ *  A branch with no upstream is published instead. Returns the message to show. */
+async function syncNow(remote) {
+  const st = await readStatus();
+  if (!st.head || st.detached) return fail("Not on a branch, so there's nothing to sync.");
+  if (!st.upstream) {
+    if (!remote) return fail("There's no remote to sync with. Publish to GitHub first.");
+    const p = await gitAct(["push", "-u", remote, st.head]);
+    return p.code === 0 ? ok(`Published “${st.head}” to ${remote}.`) : fail(explain(p, "Publishing the branch"), "push");
+  }
+  const f = await gitAct(["fetch", "--prune"], 60000);
+  if (f.code !== 0) return fail(explain(f, "Fetching"), "fetch");
+  const now = await readStatus();
+  let pulled = 0;
+  if (now.behind) {
+    const r = await gitAct(["pull", ...(now.ahead ? ["--rebase", "--autostash"] : ["--ff-only"])]);
+    if (r.code !== 0) {
+      if (now.ahead) { await gitAct(["rebase", "--abort"], 30000); return fail("Your commits conflict with the remote's. Nothing was changed. Ask your agent (or use a terminal) to pull with rebase and resolve the conflicts."); }
+      return fail(explain(r, "Pulling"), "pull");
+    }
+    pulled = now.behind;
+  }
+  let pushed = 0;
+  if (now.ahead) {
+    const p = await gitAct(["push"]);
+    if (p.code !== 0) return fail(`${pulled ? `Pulled ${pulled}, but the push failed: ` : ""}${explain(p, "Pushing")}`, "push");
+    pushed = now.ahead;
+  }
+  const n = (k, w) => `${k} ${k === 1 ? "commit" : "commits"} ${w}`;
+  return ok(pulled || pushed ? `Synced: ${[pulled && n(pulled, "pulled"), pushed && n(pushed, "pushed")].filter(Boolean).join(", ")}.` : "Already in sync.");
+}
+
 /** Runs one action (a click). `opts`: { message, branch, quiet }. */
 export function act(cx, what, opts = {}) {
   if (S.busy || !S.root) return;
@@ -421,25 +460,76 @@ export function act(cx, what, opts = {}) {
           break;
         }
         case "commit":
-        case "commit-push": {
+        case "commit-push":
+        case "commit-sync": {
           const message = (opts.message ?? "").trim();
           if (!message) { msg = fail("Write a commit message first."); break; }
           if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't commit here."); break; }
           // Read the change list fresh (it may have grown since the last poll) and stop before
           // `git add -A` if anything private would go in.
-          const now = parseStatus((await git(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"])).stdout);
-          const risky = riskyFiles(now.files);
+          const now = await readStatus("normal");
+          // Like VS Code: with something staged, commit just that; with nothing staged, commit
+          // every change (stage all first).
+          const staged = now.files.filter(isStaged);
+          const going = staged.length ? staged : now.files;
+          if (!going.length) { msg = fail("Nothing to commit."); break; }
+          const risky = riskyFiles(going);
           if (risky.length) { msg = fail(`Not committed: ${risky.slice(0, 4).join(", ")}${risky.length > 4 ? ` and ${risky.length - 4} more` : ""} look private (keys, passwords or history). Add them to .gitignore, or commit in a terminal if you're sure.`); break; }
-          if (now.files.length > 2000) { msg = fail(`Not committed: ${now.files.length} changed files is more than a project usually has. Check you're in the right folder and that build output is in .gitignore.`); break; }
-          const add = await gitAct(["add", "-A"], 180000);
-          if (add.code !== 0) { msg = fail(explain(add, "Staging")); break; }
+          if (going.length > 2000) { msg = fail(`Not committed: ${going.length} changed files is more than a project usually has. Check you're in the right folder and that build output is in .gitignore.`); break; }
+          if (!staged.length) {
+            const add = await gitAct(["add", "-A"], 180000);
+            if (add.code !== 0) { msg = fail(explain(add, "Staging")); break; }
+          }
           const c = await gitAct(["commit", "-m", message], 60000);
           if (c.code !== 0) { msg = fail(explain(c, "Committing")); break; }
-          if (what === "commit") { msg = ok("Committed. It's on this computer only until you push."); break; }
-          const fresh = parseStatus((await git(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=no"])).stdout);
+          const what1 = staged.length ? `Committed ${staged.length} staged ${staged.length === 1 ? "file" : "files"}` : "Committed";
+          if (what === "commit") { msg = ok(`${what1}. It's on this computer only until you push.`); break; }
+          if (what === "commit-sync") { const m = await syncNow(remote); msg = m.kind === "ok" ? ok(`${what1}. ${m.text}`) : fail(`${what1}, but syncing failed: ${m.text}`, m.retry); break; }
+          const fresh = await readStatus();
           const p = fresh.detached ? null : fresh.upstream ? await gitAct(["push"]) : remote ? await gitAct(["push", "-u", remote, fresh.head]) : null;
-          if (!p) msg = fail("Committed, but there's no branch or remote to push to.");
-          else msg = p.code === 0 ? ok("Committed and pushed.") : fail(`Committed, but the push failed: ${explain(p, "Pushing")}`, "push");
+          if (!p) msg = fail(`${what1}, but there's no branch or remote to push to.`);
+          else msg = p.code === 0 ? ok(`${what1} and pushed.`) : fail(`${what1}, but the push failed: ${explain(p, "Pushing")}`, "push");
+          break;
+        }
+        case "sync": {
+          msg = await syncNow(remote);
+          break;
+        }
+        case "stage": {
+          // `files`: [{ xy, path }], or `all` for every change. Never stages what looks private.
+          if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't stage files here."); break; }
+          const files = opts.all ? (await readStatus("normal")).files.filter(isUnstaged) : opts.files ?? [];
+          const risky = riskyFiles(files);
+          if (risky.length) { msg = fail(`Not staged: ${risky.slice(0, 4).join(", ")}${risky.length > 4 ? ` and ${risky.length - 4} more` : ""} look private (keys, passwords or history). Add them to .gitignore.`); break; }
+          if (!files.length) break;
+          const r = await gitAct(["--literal-pathspecs", "add", "-A", "--", ...(opts.all ? ["."] : files.map((f) => f.path))], 180000);
+          if (r.code !== 0) msg = fail(explain(r, "Staging"));
+          break;
+        }
+        case "unstage": {
+          const paths = opts.all ? ["."] : (opts.files ?? []).map((f) => f.path);
+          if (!paths.length) break;
+          // No commit yet: there's no HEAD to restore from, so take them out of the index instead.
+          const r = st?.oid ? await gitAct(["--literal-pathspecs", "restore", "--staged", "--", ...paths], 60000)
+            : await gitAct(["--literal-pathspecs", "rm", "--cached", "-r", "-q", "--", ...paths], 60000);
+          if (r.code !== 0) msg = fail(explain(r, "Unstaging"));
+          break;
+        }
+        case "discard": {
+          // Puts files back as they were at the last stage/commit; new (untracked) files are deleted.
+          // The panel asks first. Conflicted files are left alone.
+          if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't discard anything here."); break; }
+          const files = (opts.all ? (await readStatus("normal")).files.filter(isUnstaged) : opts.files ?? []).filter((f) => f.xy !== "UU");
+          const tracked = files.filter((f) => f.xy !== "??").map((f) => f.path), untracked = files.filter((f) => f.xy === "??").map((f) => f.path);
+          if (tracked.length) {
+            const r = await gitAct(["--literal-pathspecs", "restore", "--worktree", "--", ...tracked], 60000);
+            if (r.code !== 0) { msg = fail(explain(r, "Discarding")); break; }
+          }
+          if (untracked.length) {
+            const r = await gitAct(["--literal-pathspecs", "clean", "-f", "-d", "-q", "--", ...untracked], 60000);
+            if (r.code !== 0) { msg = fail(explain(r, "Deleting new files")); break; }
+          }
+          if (files.length) msg = ok(`Discarded changes in ${files.length} ${files.length === 1 ? "file" : "files"}.`);
           break;
         }
         case "publish": {

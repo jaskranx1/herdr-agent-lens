@@ -9,9 +9,11 @@ you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace with four mode
   intermediate or advanced level (on click, AI-generated and labelled as such).
 - **Changes**: a split or unified diff reviewer with personal per-file review marks.
 - **Activity**: the agent's timeline, step by step.
-- **Git panel**: is your work pushed? Branch state in plain words ("2 commits not pushed",
-  "Everything is pushed"), Fetch / Pull / Push / Publish, Commit & Push, history as a colored branch tree (forks,
-  merges, every commit marked pushed / not pushed / to pull), branches (switch, create, delete merged), and GitHub: the branch's pull
+- **Git panel**, laid out like VS Code's Source Control: a message box and one main button
+  (Commit, with Commit & Push / Commit & Sync; Sync Changes 1↓ 2↑ or Publish Branch when there's
+  nothing to commit), Staged Changes and Changes with stage / unstage / discard per file, a Graph of
+  every branch (colored lanes, forks and merges, each commit marked pushed / not pushed / to pull),
+  Branches (switch, create, delete merged), Publish to GitHub, and GitHub: the branch's pull
   request, reviews and checks (with the GitHub CLI), plus links to the repo, Actions and issues.
   The mode bar shows ↑ not pushed / ↓ to pull next to the branch everywhere.
 - **Publish to GitHub**: a project with no remote gets a Publish card: one click with the GitHub CLI

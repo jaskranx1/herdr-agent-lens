@@ -1,4 +1,4 @@
-// The History tab's branch tree: commits as dots on colored lanes, a lane per line of work,
+// The Git panel's Graph section (VS Code's Source Control Graph): commits as dots on colored lanes, a lane per line of work,
 // forks and merges drawn as rounded elbows. GPUI has no canvas, so every line is a div
 // (verticals, and elbows made of two borders and one rounded corner). The layout is computed
 // once per history load (`layoutGraph`), not per frame.
@@ -6,11 +6,11 @@
 import { div } from "gpui-kit";
 import { A } from "./kit.js";
 
-export const ROW_H = 44; // fixed, so the lines of one row meet the next
-const LANE_W = 14;
+export const ROW_H = 26; // fixed, so the lines of one row meet the next (VS Code's graph: one line per commit)
+const LANE_W = 12;
 const MAX_LANES = 8; // wider graphs are clipped (rare, and the panel is narrow)
-const LINE = 2;
-const R = 7; // elbow corner radius
+const LINE = 1.5;
+const R = 6; // elbow corner radius
 
 /** Lane colors, cycled: the first line of work (where HEAD is) gets pink. */
 export const laneColors = (c) => [c.pink, c.cyan, c.purple, c.champagne, c.coral, c.success, c.info];
@@ -102,7 +102,7 @@ export function graphCell(c, row, width, { kind = "pushed", head = false } = {})
   for (const f of row.forkOut) parts.push(elbowOut(A(tint(c, f.color), 0.75), col, f.lane, H));
   if (row.top) parts.push(vline(A(color, 0.75), col, 0, H / 2));
   if (row.down) parts.push(vline(A(color, 0.75), col, H / 2, H / 2));
-  const size = head ? 12 : row.merge ? 8 : 10;
+  const size = head ? 10 : row.merge ? 6 : 8;
   let dotEl = div().absolute().left(x(col) - size / 2).top(H / 2 - size / 2).size(size).rounded_full();
   if (kind === "local") dotEl = dotEl.bg(c.side).border(2).border_color(color);
   else if (kind === "incoming") dotEl = dotEl.bg(c.side).border(2).border_color(c.warning);

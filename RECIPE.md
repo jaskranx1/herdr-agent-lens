@@ -129,50 +129,65 @@ redraw repaints the whole window. So:
 
 ## Git panel (`gitpanel.js`, `gitsync.js`)
 
-The context panel's Git tab, three sub-tabs (segmented, remembered per copy):
+The context panel's Git tab, laid out like VS Code's Source Control view: one scrolling column,
+flat rows, collapsible CAPS sections (open/closed remembered in `localStorage("git.sections")`).
+Top to bottom:
 
-- **Sync:** a card with the branch and its upstream (`main → origin/main`) and the push state in
-  words, tinted: green cloud-check "Everything is pushed", pink cloud-upload "N commits not pushed"
-  / "Branch not on GitHub yet", amber "N new commits to pull" / "N to push, N to pull", grey "Not
-  connected to GitHub", amber "Not on a branch". "Last checked the remote 5m ago" (FETCH_HEAD's
-  time). Buttons: Fetch (`git fetch --all --prune`), Pull (`--ff-only`; when the branch diverged,
-  `pull --rebase`, aborted and reported if it conflicts), Push N / Publish branch (`push -u origin
-  <branch>`). The last action's result shows as a green or red note (Dismiss). Then the commit
-  box: changed files (letter + name + folder, click opens Changes on it), a message box, Commit and
-  Commit & Push (`git add -A`, `git commit -m`). Then "Not pushed yet" (up to 5 commits) and, for a
-  GitHub remote, a GitHub card: the branch's pull request with state, review and checks (GitHub CLI
-  `gh pr view`, local repos only, cached a minute), or "Create pull request" (the compare page),
-  plus links to Repository, Commits, Pull requests, Actions, Issues (opened with `open`/`xdg-open`).
-  Without `gh`: a line on installing it.
-- **Publish to GitHub** (Sync tab, when the repository has no remote): a pink-edged card. With
-  the GitHub CLI signed in (`gh auth status`, checked a minute at most, local repos): a name box
-  (the folder's name, cleaned), Public / Private, Publish → `gh repo create <name> --public|--private
-  --source . --remote origin --push`, with a warning that public means anyone can see it.
-  Otherwise two steps: Open (github.com/new with the name and visibility filled in), then paste
-  the repository URL and Connect & push (`git remote add origin <url>`, `git push -u origin
-  <branch>`; https/ssh URLs of plain characters only). "I signed in" re-checks the CLI.
-- **History (branch tree, `graph.js`):** "All branches" (HEAD, local and remote branches) or
-  "This branch" (HEAD and its upstream), `git log --topo-order` 60 at a time with parents. Each line
-  of work is a colored lane 14px wide (pink first, then cyan, purple, champagne, coral, green,
-  blue); rows are 44px so lanes meet; forks and merges are rounded elbows (two borders and one
-  7px corner, since GPUI has no canvas). The leftmost line keeps its lane and color through
-  merges; a side branch joins in its own color. Dots: filled = pushed, ring = not pushed (on no
-  remote branch), amber ring = on the upstream but not pulled, bigger with a white ring = HEAD,
-  smaller = merge commit. Ref chips beside the row in the lane's color (remote ones outlined, tags
-  champagne with a tag icon). A Pull banner when behind. Click a row: message, files with +/−,
-  Copy hash, Open on GitHub (pushed only); the lanes continue beside the details. The lane layout
-  is computed once per load (`layoutGraph`), never per frame.
-- **Branches:** new-branch box (`check-ref-format`, `switch -c`); local branches by last commit
-  with ↑ ↓ badges, "local only", "deleted on remote"; click switches (`git switch`); × then
-  "Delete?" runs `git branch -d` (refuses unmerged work). Remote-only branches: click checks out
-  (`switch --track`).
+- **Title bar:** "SOURCE CONTROL" (11px, bold) with Fetch (`git fetch --all --prune`), Pull
+  (`--ff-only`; `pull --rebase` when diverged, aborted and reported on conflict) and Push / Publish
+  Branch icons. Under it the branch, like VS Code's status-bar item: branch icon, `main` (mono),
+  `0↓ 1↑` or a green cloud-check (in sync) or grey cloud-upload (unpublished); tooltip "Last fetched
+  5m ago"; click opens Branches. A 2px pink line breathes while an action runs.
+- **Message box + main button** (28px, pink, 5px corners). The button is VS Code's action button:
+  "✓ Commit" with a ▾ half (menu: Commit, Commit & Push, Commit & Sync) while there are changes;
+  "⟳ Sync Changes 1↓ 2↑" when clean and ahead/behind; "Publish Branch" (`push -u`) when the branch
+  has no upstream; a disabled Commit otherwise. Enter in the box runs the button. Commit takes only
+  the staged files when any are staged, else every change (`git add -A` first: VS Code's smart
+  commit); a grey line says which. Sync = fetch, pull (`--ff-only`, or `--rebase --autostash` when
+  both sides moved, aborted on conflict), push. Results show as a green/red note (Dismiss).
+- **Publish to GitHub** (only with no remote): pink-edged card. GitHub CLI signed in (`gh auth
+  status`, checked a minute at most, local repos): name box, Public / Private, Publish → `gh repo
+  create <name> --public|--private --source . --remote origin --push`, warning that public means
+  anyone can see it. Otherwise two steps: Open github.com/new (name and visibility filled), paste
+  the URL, Connect & push (`git remote add origin <url>`, `git push -u origin <branch>`).
+- **STAGED CHANGES** (only when something is staged) and **CHANGES**, each with a round count pill.
+  File rows 22px: file-type icon (Lucide shape, language color), name colored by state (modified
+  champagne, untracked/added green, deleted red and struck through, renamed cyan), dim folder,
+  status letter on the right (M, U, A, D, R, ! for conflicts; staged rows use the index side,
+  Changes the work tree side, from porcelain v2's XY). Hover shows row actions: Changes → Discard
+  (↺; a second click on "Discard?" / "Delete?" for new files runs `git restore --worktree` or
+  `git clean -f -d`), Stage (+, `git add -A -- <path>`); Staged → Unstage (−, `git restore --staged`,
+  or `git rm --cached` before the first commit). Section header hover: Review All, Discard All
+  (asks), Stage All / Unstage All. Pathspecs are literal (`--literal-pathspecs`, `--`). Click a row:
+  opens Changes (review mode) on that file. Up to 300 rows per section.
+- **GRAPH** (VS Code's Source Control Graph, `graph.js`): an "All / Current" chip (every branch,
+  or HEAD and its upstream) and Fetch. A one-line legend (● pushed, ○ not pushed, amber ○ to pull).
+  `git log --topo-order` 60 at a time with parents; rows 26px: lanes 12px wide, 1.5px lines,
+  rounded elbows (6px corner, two borders: GPUI has no canvas), pink lane first then cyan,
+  purple, champagne, coral, green, blue; the leftmost line keeps its lane and color through
+  merges. Dots: filled = pushed, ring = not pushed, amber ring = not pulled, 10px = HEAD, 6px =
+  merge. Then the subject (bold on HEAD), the author dim, and ref badges as pills: a local branch
+  filled in its lane color with a branch icon (a check for HEAD's), a cloud icon added when its
+  remote copy is at the same commit (one badge, as VS Code does), remote-only branches tinted
+  with a cloud, tags champagne. Tooltip: hash, author, age, pushed state. Click a row: hash,
+  message, files with icons and +/−, Copy hash, Open on GitHub (pushed only); the lanes continue
+  beside it. "Load more commits…" at the end. The lane layout is computed once per load.
+- **BRANCHES** (closed at first): a "Create new branch…" box (`check-ref-format`, `switch -c`);
+  local branch rows (current one tinted, check icon) with `1↓ 2↑`, "local", "gone" and the age;
+  click switches (`git switch`); hover × then "Delete?" runs `git branch -d` (refuses unmerged
+  work). REMOTE ONLY rows: click checks out (`switch --track`).
+- **GITHUB** (GitHub remotes, closed at first): owner/repo beside the title; the branch's pull
+  request card (state, checks, review via `gh pr view`, local repos only, cached a minute) or
+  "Create Pull Request for <branch>" (the compare page); link rows to Repository, Commits,
+  Pull Requests, Actions, Issues (`open`/`xdg-open`, github.com URLs only). Without `gh`: an
+  install line.
 - **Mode bar:** the branch chip shows ↑N (pink, not pushed), ↓N (amber, to pull), a green
   cloud-check when pushed, a grey cloud-upload when unpublished; tooltip in words; click opens the
   Git panel. Fed by `shared("lens.sync")`, written only when it changes.
 
 Cost: one `git status --porcelain=v2 --branch -z` answers branch, upstream, ahead/behind and files
 (every 3 s while the panel shows, 15 s otherwise, doubled in lite mode); `git remote -v` once a
-minute; history and branches only while their tab shows and HEAD/upstream moved. While the panel
+minute; history and branches only while their section is open and HEAD/upstream moved. While the panel
 shows and you've fetched before, it fetches quietly every 10 minutes. Actions run one at a time,
 on a click only, with `GIT_TERMINAL_PROMPT=0` (a missing login fails with a hint instead of
 hanging); git's errors are rewritten in plain words.
@@ -180,7 +195,7 @@ hanging); git's errors are rewritten in plain words.
 **Commit safety (Git panel):** a repository whose root is a home folder (`~`, `/Users/<name>`,
 `/home/<name>`, `/root`) or `/` gets a red "This is your whole home folder" card with the
 `rm -rf "<root>/.git"` undo, and no commit, push, publish or connect (refused in the actions too).
-Before `git add -A`, the change list is read again; files that look private (`.ssh/`, `.aws/`,
+Before committing (or staging), the change list is read again; files that look private (`.ssh/`, `.aws/`,
 `.gnupg/`, `id_rsa`/`id_ed25519`, `.env*` except `.env.example`-style, `.netrc`, `.npmrc`,
 `credentials`, `*.pem`/`*.key`/`*.p12`, shell histories, Keychains) stop the commit with their
 names and a .gitignore hint, and the commit box shows them in red with Commit off. More than
