@@ -6,9 +6,9 @@
 // one click away and keeps running underneath.
 
 import { div, svg, image } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, ScrollHandle, TextView, Popover } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, TextView, Popover } from "gpui-base";
 import { hc, readTextFile, openOverlay, closeOverlay, props, shared, setShared, run, window, checking, notify, pickFiles } from "herdr";
-import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop } from "./kit.js";
+import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop, glass } from "./kit.js";
 import { skipTick } from "./perf.js";
 import { mode, setMode, activeContext, level, showTerminalFor } from "./ctx.js";
 import { session, refreshSession, sessionStamp, sessionMoved, REASONS } from "./session.js";
@@ -69,13 +69,23 @@ export class Live {
     this.lineStart = new Map(); // event id -> first line in the current file, or null
     this.limit = 30;
     this.screen = null;
-    this.input = InputState.new({ placeholder: "Message the agent…   / for commands" });
+    // A text area that grows with the message (1 to 8 lines, then it scrolls). Enter sends and
+    // Shift+Enter adds a line: the view catches plain Enter before the text area (onKey).
+    this.input = TextareaState.new({ placeholder: "Message the agent   ·   / commands", rows: 1 });
+    try { this.input.set_auto_grow(1, 8); this.input.set_soft_wrap(true); } catch {}
     // The view itself can hold the keyboard ("key mode"): then arrows, Enter, Esc, Tab and a
     // menu's numbers go straight to the agent, and typing a letter starts a message.
     try { this.keyFocus = cx.focus_handle(); } catch { this.keyFocus = null; }
     this.slashSel = 0;
     this.slashHits = null;
     this.attach = {}; // address -> files attached to the next message: [{ path, name, image }]
+    // The draft outlives a reload of the mod (Herdr restarts every view when a file of it is
+    // saved): its text and attachments are kept in localStorage and put back here.
+    try {
+      const saved = JSON.parse(localStorage.getItem("lens.draft") ?? "null");
+      if (saved?.text) this.input.set_value(saved.text);
+      if (saved?.attach && typeof saved.attach === "object") this.attach = saved.attach;
+    } catch {}
     // Cmd+V of an image or copied files into the text box: the box gets no text, so it says so here.
     this.input.on("paste_other", (_e, cx) => this.paste(cx, false));
     this.overrides = {}; // address -> { model|effort|mode: { id, label, at, was } } set from here, until the log shows it
@@ -86,19 +96,19 @@ export class Live {
     // composer shows changes (empty or not, the command being typed), not on every key.
     this.input.on("change", (_e, cx) => {
       const val = this.input.value();
+      this.keepDraft(val);
       const word = val.startsWith("/") && !/\s/.test(val) ? val : "";
       const state = `${val.trim() ? 1 : 0}|${word}`;
       if (val === "" && this.typing) this.keyFocus?.focus(); // emptied: keys go to the agent again
       if (state !== this.inputState) { this.inputState = state; this.slashSel = 0; cx.notify(); }
     });
-    this.input.on("submit", (_e, cx) => {
-      // Enter on a half-typed command picks the highlighted suggestion first.
-      const val = this.input.value();
-      const hit = this.slashHits?.[this.slashSel];
-      if (hit && /^\/\S*$/.test(val) && val !== `/${hit.name}` && !this.slashHits.some((x) => `/${x.name}` === val)) { this.fillCommand(hit.name, cx); return; }
-      this.send(cx);
+    this.input.on("submit", (e, cx) => {
+      // Shift+Enter is a new line, not a send. (Plain Enter is normally caught in onKey first.)
+      if (e?.shift) return;
+      this.submitInput(cx);
     });
     this.input.on("focus", (_e, cx) => { this.typing = true; cx.notify(); });
+
     this.input.on("blur", (_e, cx) => { this.typing = false; cx.notify(); });
     this.atEnd = true;
     this.count = 0;
@@ -176,7 +186,7 @@ export class Live {
   }
 
   actions() {
-    openOverlay({ mod: "agent-lens", kind: "popup", width: 320, props: { role: "live", actionsMenu: true } });
+    openOverlay({ mod: "agent-lens", kind: "popup", width: 320, frame: "none", props: { role: "live", actionsMenu: true } });
   }
 
   send(cx) {
@@ -186,14 +196,14 @@ export class Live {
     if ((!text && !files.length) || !v.address) return;
     const message = withAttachments(v.kind, text, files);
     if (files.length) delete this.attach[v.address];
-    this.input.set_value("");
+    this.input.set_value(""); this.keepDraft("");
     this.atEnd = true;
     this.keyFocus?.focus();
     cx.spawn(async (cx) => {
       let r;
-      try { r = await sendText(cx, v.address, message); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e), stdout: "" }; }
+      try { r = await sendText(cx, v.address, message, { files: files.length }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e), stdout: "" }; }
       if (r.code !== 0) {
-        if (!this.input.value()) this.input.set_value(text);
+        if (!this.input.value()) { this.input.set_value(text); this.keepDraft(text); }
         if (files.length && !this.attach[v.address]?.length) this.attach[v.address] = files;
         notify({ title: "Couldn't send the message", body: (r.stderr || r.stdout || "").trim().slice(0, 200), level: "error" });
       } else if (text.startsWith("/")) await this.afterCommand(cx, v, text);
@@ -227,12 +237,22 @@ export class Live {
     cx.spawn(async (cx) => { await hc(["keys", v.address, ...k]); this.poll(cx); });
   }
 
+  /** Answers a choice the agent shows: its number, or (a menu without numbers) ↑/↓ to the
+   *  option, then Enter. */
+  answer(cx, ch, o) {
+    if (o.key) return this.keys(cx, o.key);
+    const at = Math.max(0, ch.options.findIndex((x) => x.selected));
+    const d = ch.options.indexOf(o) - at;
+    this.keys(cx, ...Array(Math.abs(d)).fill(d > 0 ? "down" : "up"), "enter");
+  }
+
   // ── Attachments ─────────────────────────────────────────────────────────────
 
   addFiles(address, files) {
     if (!files.length) return;
     const have = this.attach[address] ?? [];
     this.attach[address] = [...have, ...files.filter((f) => !have.some((h) => h.path === f.path))].slice(0, 20);
+    this.keepDraft();
   }
 
   /** Cmd+V: copied files or an image become attachments; text goes into the message box. */
@@ -245,7 +265,7 @@ export class Live {
       if (paths.length) this.addFiles(v.address, await placeFiles(v.address, v.ctx.on, paths));
       else if (fromKeys && clip.text) {
         const t = this.input.value() + clip.text;
-        this.input.set_value(t);
+        this.input.set_value(t); this.keepDraft(t);
         this.input.set_selected_range({ start: t.length, end: t.length });
         this.input.focus();
       } else if (!clip.text) notify({ title: "Nothing to paste", body: clip.error || "The clipboard has no text, image or file.", level: "info" });
@@ -269,22 +289,40 @@ export class Live {
   attachRow(c, v) {
     const files = this.attach[v.address] ?? [];
     if (!files.length) return null;
-    return h_flex().flex_wrap().gap(6).px(10).pt(8)
-      .children(files.map((f, i) => h_flex().id(`lens-att-${i}`).h(26).pl(8).pr(4).gap(6).items_center().rounded(8).max_w(260)
-        .border(1).border_color(c.lineSoft).bg(c.w(0.04)).text_size(12).text_color(c.fg2).tooltip(f.path)
+    return h_flex().flex_wrap().gap(6).px(14).pt(12)
+      .children(files.map((f, i) => h_flex().id(`lens-att-${i}`).h(30).pl(10).pr(6).gap(6).items_center().rounded_full().max_w(260)
+        .border(1).border_color(c.w(0.08)).bg(c.w(0.05)).text_size(12.5).text_color(c.fg2).tooltip(f.path)
         .child(ic(f.image ? "image" : "file-text", 13, f.image ? c.cyan : c.fg3))
         .child(div().min_w(0).truncate().child(f.name))
-        .child(div().id(`lens-att-x-${i}`).size(18).flex_none().rounded(4).flex().items_center().justify_center().cursor_pointer()
+        .child(div().id(`lens-att-x-${i}`).size(20).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer()
           .hover((s) => s.bg(c.w(0.08))).on_mouse_down("left", stop)
-          .on_click((_e, cx) => { this.attach[v.address] = files.filter((x) => x !== f); cx.notify(); })
+          .on_click((_e, cx) => { this.attach[v.address] = files.filter((x) => x !== f); this.keepDraft(); cx.notify(); })
           .child(ic("x", 11, c.fg3)))));
   }
 
   /** Keys while this view has the keyboard. In key mode they drive the agent like its terminal;
    *  while typing, ↑ ↓ Tab move through the suggested commands. */
+  /** Saves the draft (text and attachments) so a reload doesn't lose it. Never touches the input. */
+  keepDraft(text = this.input.value()) {
+    const key = JSON.stringify({ text, attach: this.attach });
+    if (key === this.draftKey) return;
+    this.draftKey = key;
+    try { localStorage.setItem("lens.draft", key); } catch {}
+  }
+
+  /** Enter in the message box: a half-typed command picks the highlighted suggestion first. */
+  submitInput(cx) {
+    const val = this.input.value().replace(/\n+$/, "");
+    const hit = this.slashHits?.[this.slashSel];
+    if (hit && /^\/\S*$/.test(val) && val !== `/${hit.name}` && !this.slashHits.some((x) => `/${x.name}` === val)) { this.fillCommand(hit.name, cx); return; }
+    this.send(cx);
+  }
+
   onKey(e, cx) {
     const k = e.keystroke;
     if (!this.keyFocus?.is_focused()) {
+      // Writing a message: plain Enter sends; Shift+Enter falls through to the text area (new line).
+      if (k === "enter" && this.typing) { this.submitInput(cx); cx.stop_propagation(); return; }
       const hits = this.slashHits;
       if (!hits?.length) return;
       if (k === "tab") { this.fillCommand(hits[this.slashSel]?.name ?? hits[0].name, cx); cx.stop_propagation(); }
@@ -299,10 +337,10 @@ export class Live {
     const m = e.modifiers ?? {};
     if (!ch || m.control || m.platform || m.function || m.alt) return; // app shortcuts pass by
     // A menu on the agent's screen: its numbers pick an option there.
-    if (/^[0-9]$/.test(ch) && this.screen?.choice) { this.keys(cx, ch); cx.stop_propagation(); return; }
+    if (/^[0-9]$/.test(ch) && this.screen?.choice?.numbered) { this.keys(cx, ch); cx.stop_propagation(); return; }
     // Anything else starts a message (or a "/" command) in the composer, after any draft.
     const t = this.input.value() + ch;
-    this.input.set_value(t);
+    this.input.set_value(t); this.keepDraft(t);
     this.input.set_selected_range({ start: t.length, end: t.length });
     this.input.focus();
     cx.stop_propagation();
@@ -329,7 +367,7 @@ export class Live {
 
   fillCommand(name, cx) {
     const t = `/${name}${name ? " " : ""}`;
-    this.input.set_value(t);
+    this.input.set_value(t); this.keepDraft(t);
     this.input.set_selected_range({ start: t.length, end: t.length });
     this.input.focus();
     cx?.notify();
@@ -358,7 +396,7 @@ export class Live {
       .children(hits.map((x, i) => h_flex().id(`lens-cmd-${i}`).h(28).px(8).gap(12).items_center().rounded(8).cursor_pointer()
         .bg(i === this.slashSel ? c.w(0.06) : A(c.surface, 0)).hover((s) => s.bg(c.w(0.05)))
         .on_mouse_down("left", stop).on_click((_e, cx) => this.fillCommand(x.name, cx))
-        .child(div().flex_none().font_family(F.mono).text_size(13).text_color(i === this.slashSel ? c.pink : c.fg).child(`/${x.name}`))
+        .child(div().flex_none().font_family(F.mono).text_size(13).text_color(i === this.slashSel ? c.secondary : c.fg).child(`/${x.name}`))
         .child(div().min_w(0).truncate().text_size(12).text_color(c.fg3).child(x.desc))))
       .child(div().px(8).pt(4).text_size(11).text_color(A(c.fg3, 0.8)).child("Tab or click to complete · Enter sends · ↑ ↓ choose"));
   }
@@ -382,7 +420,7 @@ export class Live {
         .bg(on ? c.float : A(c.term, 0)).border(1).border_color(on ? c.w(0.06) : A(c.term, 0)).text_color(on ? c.fg : c.fg3)
         .hover((s) => s.text_color(c.fg2))
         .on_click((_e, cx) => { this.choice[v.ctx.tab.id] = p.pane; this.screen = null; this.count = -1; run("pane.focus", { pane: p.pane }); this.poll(cx); cx.notify(); })
-        .child(agentGlyph(c, p.program, 12, on ? c.pink : c.fg3))
+        .child(agentGlyph(c, p.program, 12, on ? c.fg : c.fg3))
         .child(div().max_w(160).truncate().child(p.name ?? a?.program?.name ?? p.program?.name ?? p.title ?? "Terminal"));
     }));
   }
@@ -392,7 +430,7 @@ export class Live {
   menu() {
     const c = C();
     const name = activeContext().agent?.program?.name ?? "the agent";
-    return v_flex().w_full().p(6).bg(c.float)
+    return glass(c, v_flex().size_full().p(6), { radius: 14, shadow: false })
       .child(v_flex().px(8).pt(4).pb(6)
         .child(div().text_size(12).font_weight(600).text_color(c.fg2).child("Quick actions"))
         .child(div().text_size(11.5).text_color(c.fg3).child(`Fills the composer for ${name}. Nothing runs until you send.`)))
@@ -413,7 +451,8 @@ export class Live {
     this.drawnStamp = sessionStamp();
     const fill = shared("lens.composerFill");
     // Applied after this render: changing the text fires its change handler, which redraws.
-    if (fill && fill.at !== this.filledAt) { this.filledAt = fill.at; cx.spawn(async () => { this.input.set_value(fill.text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); }); }
+    // Only a fill picked just now: after a reload an old one must not replace the draft.
+    if (fill && fill.at !== this.filledAt && Date.now() - fill.at < 10000) { this.filledAt = fill.at; cx.spawn(async () => { this.input.set_value(fill.text); this.keepDraft(fill.text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); }); }
     const v = this.view();
     const ctx = v.ctx;
     // Typing goes to the composer: the raw terminal isn't shown in this layout.
@@ -480,7 +519,7 @@ export class Live {
       : /(✓|✔|\bready\b|\bcompiled\b|\bsuccess|\bpassed\b|\blistening\b)/i.test(l) ? c.success
       : /^\s*\S*[$%❯➜#]\s/.test(l) ? c.fg : c.fg2;
     const head = h_flex().mb(16).gap(8).items_center().font_family(F.mono).text_size(11.5).text_color(c.fg3)
-      .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 13, c.pink))
+      .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 13, c.fg2))
       .child(div().flex_none().font_family(F.sans).text_size(13).font_weight(500).text_color(c.fg2).child(prog))
       .when(Boolean(st), (e) => e.child(dot(st.color, st.pulse)).child(div().flex_none().font_family(F.sans).text_size(12).text_color(st.color).child(st.label)))
       .child(ic("folder-git-2", 12).ml(8)).child(div().min_w(0).truncate().child((v.pane?.cwd ?? v.ctx.cwd ?? "").replace(/^\/Users\/[^/]+/, "~")))
@@ -508,40 +547,39 @@ export class Live {
     const has = this.input.value().trim().length > 0 || Boolean(this.attach[v?.address ?? this.view().address]?.length);
     const shell = v.pane?.program?.shell;
     const keyMode = Boolean(this.keyFocus?.is_focused());
-    return v_flex().flex_none().px(16).pb(14).pt(8).bg(c.term)
-      .child(v_flex().rounded(12).border(1).border_color(this.typing ? A(c.pink, 0.35) : keyMode ? A(c.cyan, 0.3) : c.line).bg(c.surface)
+    const main = div().id("lens-run").size(36).flex_none().rounded_full().flex().items_center().justify_center()
+      .bg(has ? c.solid : c.w(0.08)).text_color(has ? c.solidFg : c.fg3)
+      .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.solid, 0.88))).active((s) => s.bg(A(c.solid, 0.76))))
+      .tooltip(shell ? "Run (types it and presses Enter)" : "Send (types it and presses Enter)")
+      .on_mouse_down("left", stop).on_click((_e, cx) => has && this.send(cx))
+      .child(ic(shell ? "corner-down-left" : "arrow-up", 16));
+    return v_flex().flex_none().px(16).pb(16).pt(8).bg(c.term)
+      .child(v_flex().rounded(24).border(1).border_color(this.typing ? c.w(0.18) : keyMode ? A(c.secondary, 0.45) : c.w(0.07)).bg(c.raised)
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
-        .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
-          .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(13).font_weight(500).text_color(c.fg2)
-            .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 14, c.pink)).child(prog))
-          .child(div().id("lens-cmd").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
-            .child(Input.new(this.input).w_full().h_full().font_family(F.mono).text_size(13).text_color(c.fg)))
-.child(iconButton(c, "lens-attach", "paperclip", (_e, cx) => this.pickAttachments(cx), { label: "Attach files (or drop them here, or paste an image with ⌘V)", size: 32, iconSize: 15 }))
-          .child(div().id("lens-run").size(32).flex_none().rounded(8).flex().items_center().justify_center()
-            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#0b1430") : c.fg3)
-            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.9))).active((s) => s.bg(A(c.pink, 0.78))))
-            .tooltip(shell ? "Run (types it and presses Enter)" : "Send (types it and presses Enter)")
-            .on_mouse_down("left", stop).on_click((_e, cx) => this.send(cx))
-            .child(ic("arrow-up", 15))))
-        .child(h_flex().h(36).px(12).gap(12).items_center().border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)
-          .child(div().flex_none().child("Keys"))
-          .child(this.keyRow(c))
-          .child(h_flex().ml_auto().gap(6).items_center().text_color(keyMode ? c.cyan : c.fg3)
-            .child(keyMode ? "Keys go to the program · type to write" : [kbd(c, "⏎"), shell ? "run" : "send"]))));
+        .child(div().id("lens-cmd").mx(18).mt(14).min_h(28).cursor_text().on_mouse_down("left", stop)
+          .child(Textarea.new(this.input).w_full().font_family(F.mono).text_size(13.5).line_height(1.5).text_color(c.fg)))
+        .child(h_flex().h(54).pl(10).pr(9).gap(6).items_center()
+          .child(iconButton(c, "lens-attach", "plus", (_e, cx) => this.pickAttachments(cx), { label: "Attach files (or drop them here, or paste with ⌘V)", size: 34, iconSize: 17 }).rounded_full())
+          .child(h_flex().h(34).flex_none().px(12).gap(8).items_center().rounded_full().border(1).border_color(c.w(0.08)).text_size(13).font_weight(500).text_color(c.fg2)
+            .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 15, c.fg2)).child(prog))
+          .child(div().min_w(0).overflow_hidden().text_size(12).text_color(c.fg3).child(this.keyRow(c)))
+          .child(div().flex_1())
+          .when(keyMode, (x) => x.child(div().flex_none().mr(4).text_size(12).text_color(c.secondary).child("Keys go to the program · type to write")))
+          .child(main)));
   }
 
   choiceList(c, ch) {
     return v_flex().gap(8).mx(-12).px(12).py(10).rounded(10).bg(A(c.warning, 0.05)).border(1).border_color(A(c.warning, 0.15))
       .when(Boolean(ch.question), (x) => x.child(div().font_family(F.mono).text_size(13).line_height(1.6).text_color(c.fg).child(ch.question)))
       .child(v_flex().w(560).max_w_full().rounded(10).border(1).border_color(c.lineSoft).py(4)
-        .children(ch.options.map((o) => h_flex().id(`opt-${o.key}`).px(12).py(4).items_center().font_family(F.sans).text_size(13).cursor_pointer()
+        .children(ch.options.map((o, i) => h_flex().id(`opt-${o.key ?? `n${i}`}`).px(12).py(4).items_center().font_family(F.sans).text_size(13).cursor_pointer()
           .bg(o.selected ? A(c.warning, 0.07) : A(c.term, 0)).text_color(o.selected ? c.fg : c.fg2)
           .hover((s) => s.bg(A(c.warning, 0.1)).text_color(c.fg))
-          .tooltip(`Press ${o.key}`)
-          .on_click((_e, cx) => this.keys(cx, o.key))
+          .tooltip(o.key ? `Press ${o.key}` : "Choose this (moves with ↑/↓, then Enter)")
+          .on_click((_e, cx) => this.answer(cx, ch, o))
           .child(div().w(16).text_color(o.selected ? c.warning : A(c.term, 0)).child("›"))
-          .child(div().w(24).font_family(F.mono).text_color(c.fg3).child(`${o.key}.`))
+          .when(Boolean(o.key), (y) => y.child(div().w(24).font_family(F.mono).text_color(c.fg3).child(`${o.key}.`)))
           .child(div().min_w(0).truncate().child(o.label)))));
   }
 
@@ -588,24 +626,65 @@ export class Live {
     return out;
   }
 
+  /** The agent's mark before its messages: its logo. */
   glyph(c, a, color) {
-    return div().w(28).flex_none().pt(4).child(agentGlyph(c, a?.program, 14, color ?? c.fg3));
+    return div().w(28).flex_none().pt(4).child(agentGlyph(c, a?.program, 16, color ?? c.fg3));
   }
 
+  /** "Name · 14:34" over a message, as in the design's conversation. */
+  byline(c, who, time) {
+    return h_flex().gap(6).mb(6).items_center().text_size(11.5).text_color(c.fg3)
+      .child(div().child(who))
+      .when(Boolean(time), (x) => x.child(div().child("·")).child(div().font_family(F.mono).child(clock(time))));
+  }
+
+  /** "@path" mentions at the front of a message (how attachments are sent) and the text after. */
+  mentions(body) {
+    const files = [];
+    let rest = body ?? "";
+    const re = /^\s*@(?:"([^"]+)"|(\S+))/;
+    for (let m; (m = re.exec(rest));) {
+      const p = m[1] ?? m[2];
+      if (!/[/.]/.test(p)) break; // "@someone": words, not a file
+      files.push(p);
+      rest = rest.slice(m[0].length);
+    }
+    return { files, text: rest.trim() };
+  }
+
+  /** Your message: a light speech bubble on the right (a small corner toward you), attachments as
+   *  chips with their names instead of long paths, then the text. */
   prompt(c, e) {
-    return h_flex().mx(-12).px(12).py(10).rounded(10).bg(A(c.surface, 0.8)).border(1).border_color(c.w(0.04)).items_start()
-      .child(div().w(28).flex_none().pt(16).font_family(F.mono).text_size(15).font_weight(500).text_color(c.pink).child("›"))
-      .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().gap(8).text_size(11).font_weight(600).text_color(c.fg3).child("You").child(div().font_family(F.mono).font_weight(400).child(clock(e.time))))
-        .child(div().mt(2).text_size(14).line_height(1.57).text_color(c.fg).child((e.body ?? "").length > 1600 ? e.body.slice(0, 1600) + "…" : e.body)));
+    const { files, text } = this.mentions(e.body);
+    const shown = text.length > 1600 ? text.slice(0, 1600) + "…" : text;
+    const ink = c.solidFg;
+    const chip = (p, i) => {
+      const name = p.split("/").pop();
+      const img = /\.(png|jpe?g|gif|webp|heic|svg)$/i.test(name);
+      return h_flex().id(`lens-pm-${e.id}-${i}`).h(28).pl(8).pr(10).gap(6).flex_none().items_center().rounded_full().max_w(260)
+        .bg(A(ink, 0.07)).tooltip(p)
+        .child(ic(img ? "image" : "file-text", 13, A(ink, 0.6)))
+        .child(div().min_w(0).truncate().text_size(12.5).text_color(A(ink, 0.82)).child(name));
+    };
+    return v_flex().w_full().items_end().pl(96)
+      .child(this.byline(c, "You", e.time))
+      .child(v_flex().max_w(620).px(16).py(12).gap(10).rounded(18).rounded_br(6).bg(c.solid)
+        .when(files.length > 0, (x) => x.child(h_flex().flex_wrap().gap(6).children(files.map(chip))))
+        .when(Boolean(shown), (x) => x.child(div().text_size(14.5).line_height(1.55).text_color(ink).child(shown))));
   }
 
+  /** The agent's message: a dark bubble beside its logo, its name and time above. Short plain
+   *  replies size to their text; longer ones (markdown, code) take the bubble's full width. */
   agentText(c, e, a) {
     const body = e.body ?? "";
-    return h_flex().items_start()
-      .child(this.glyph(c, a))
-      .child(div().flex_1().min_w(0).max_w(780).text_size(14).line_height(1.64).text_color(A(c.fg, 0.9))
-        .child(TextView.markdown(`lens-live-${e.id}`, body.length > 8000 ? body.slice(0, 8000) + "\n\n…" : body).selectable(true)));
+    const short = body.length <= 160 && !/[\n`*#|>\[]/.test(body);
+    const bubble = div().px(16).py(12).rounded(18).rounded_tl(6).bg(c.raised).text_size(14).line_height(1.6).text_color(c.fg);
+    return h_flex().w_full().items_start().gap(10).pr(48)
+      .child(div().pt(24).flex_none().child(agentTile(c, a?.program, 28)))
+      .child(v_flex().flex_1().min_w(0).when(short, (x) => x.items_start())
+        .child(this.byline(c, a?.program?.name ?? "Agent", e.time))
+        .child(short ? bubble.max_w(780).child(body)
+          : bubble.max_w(780).child(TextView.markdown(`lens-live-${e.id}`, body.length > 8000 ? body.slice(0, 8000) + "\n\n…" : body).selectable(true))));
   }
 
   note(c, e) {
@@ -784,13 +863,13 @@ export class Live {
         .child(div().ml_auto().child(this.keyRow(c, [["↑", "up"], ["↓", "down"], ["Enter", "enter"], ["Esc", "esc"]]))))
       .when(Boolean(ch?.question), (x) => x.child(div().font_family(F.mono).text_size(13).line_height(1.6).text_color(c.fg).child(ch.question)))
       .when(Boolean(ch), (x) => x.child(v_flex().w(520).max_w_full().rounded(10).border(1).border_color(c.lineSoft).py(4)
-        .children(ch.options.map((o) => h_flex().id(`opt-${o.key}`).px(12).py(4).items_center().text_size(13).cursor_pointer()
+        .children(ch.options.map((o, i) => h_flex().id(`opt-${o.key ?? `n${i}`}`).px(12).py(4).items_center().text_size(13).cursor_pointer()
           .bg(o.selected ? A(c.warning, 0.07) : A(c.term, 0)).text_color(o.selected ? c.fg : c.fg2)
           .hover((s) => s.bg(A(c.warning, 0.1)).text_color(c.fg))
-          .tooltip(`Press ${o.key} in the agent's terminal`)
-          .on_click((_e, cx) => this.keys(cx, o.key))
+          .tooltip(o.key ? `Press ${o.key} in the agent's terminal` : "Choose this in the agent's terminal (↑/↓, then Enter)")
+          .on_click((_e, cx) => this.answer(cx, ch, o))
           .child(div().w(16).text_color(o.selected ? c.warning : A(c.term, 0)).child("›"))
-          .child(div().w(24).font_family(F.mono).text_color(c.fg3).child(`${o.key}.`))
+          .when(Boolean(o.key), (y) => y.child(div().w(24).font_family(F.mono).text_color(c.fg3).child(`${o.key}.`)))
           .child(div().min_w(0).truncate().child(o.label))))))
       // No numbered choice to parse: show what the agent's screen says, answer with the composer or keys.
       .when(!ch, (x) => x.child(v_flex().font_family(F.mono).text_size(12).line_height(1.55).text_color(c.fg2)
@@ -813,40 +892,39 @@ export class Live {
 
   composer(c, a, d, scr, cx, v) {
     const has = this.input.value().trim().length > 0 || Boolean(this.attach[v?.address ?? this.view().address]?.length);
-    const hint = (k, label, id, fn, tip) => h_flex().id(id).gap(6).items_center().cursor_pointer().hover((s) => s.text_color(c.fg2))
-      .tooltip(tip).on_mouse_down("left", stop).on_click(fn).child(kbd(c, k)).child(label);
     const keyMode = Boolean(this.keyFocus?.is_focused());
     const name = a.program?.name ?? "the agent";
-    return v_flex().flex_none().px(16).pb(14).pt(8).bg(c.term)
-      .child(v_flex().rounded(12).border(1).border_color(this.typing ? A(c.pink, 0.35) : keyMode ? A(c.cyan, 0.3) : c.line).bg(c.surface)
+    // The main action follows the state: Send with something to send; Stop (Esc, the agent's own
+    // interrupt) while it works and the box is empty; otherwise a quiet, disabled Send.
+    const stopping = a.status === "working" && !has;
+    const live = has || stopping;
+    const main = div().id("lens-send").size(36).flex_none().rounded_full().flex().items_center().justify_center()
+      .bg(live ? c.solid : c.w(0.08)).text_color(live ? c.solidFg : c.fg3)
+      .when(live, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.solid, 0.88))).active((s) => s.bg(A(c.solid, 0.76))))
+      .tooltip(stopping ? `Stop ${name} (Esc)` : has ? `Send to ${name} (⏎)` : "Write a message, or press / for commands")
+      .on_mouse_down("left", stop)
+      .on_click((_e, cx) => (stopping ? this.keys(cx, "esc") : has ? this.send(cx) : null))
+      .child(stopping ? ic("stop", 16) : ic("arrow-up", 17));
+    const pill = (id) => h_flex().id(id).h(34).flex_none().px(12).gap(8).items_center().rounded_full()
+      .border(1).border_color(c.w(0.08)).text_size(13).font_weight(500).text_color(c.fg2);
+    return v_flex().flex_none().px(16).pb(16).pt(8).bg(c.term)
+      .child(v_flex().rounded(24).border(1).border_color(this.typing ? c.w(0.18) : keyMode ? A(c.secondary, 0.45) : c.w(0.07)).bg(c.raised)
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
-        .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
-          .child(h_flex().id("lens-agent-chip").h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(13).font_weight(500).text_color(c.fg2)
-            .tooltip(`Messages go to this ${a.program?.name ?? "agent"} session`).on_mouse_down("left", stop)
-            .child(agentGlyph(c, a.program, 14, c.pink))
-            .child(a.program?.name ?? "Agent")
-            .child(ic("chevrons-up-down", 12, c.fg3)))
-          .child(div().id("lens-msg").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
-            .child(Input.new(this.input).w_full().h_full().font_family(F.mono).text_size(13).text_color(c.fg)))
-.child(iconButton(c, "lens-attach", "paperclip", (_e, cx) => this.pickAttachments(cx), { label: "Attach files (or drop them here, or paste an image with ⌘V)", size: 32, iconSize: 15 }))
-          .child(h_flex().id("lens-actions").h(32).px(10).gap(6).items_center().rounded(8).text_size(13).font_weight(500).text_color(c.fg3).cursor_pointer()
-            .hover((s) => s.bg(c.w(0.05)).text_color(c.fg2)).on_mouse_down("left", stop).on_click(() => this.actions())
-            .tooltip("Quick actions: fill the composer with a ready prompt")
-            .child(ic("list-checks", 14)).child("Actions"))
-          .child(div().id("lens-send").size(32).flex_none().rounded(8).flex().items_center().justify_center()
-            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#0b1430") : c.fg3)
-            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.9))).active((s) => s.bg(A(c.pink, 0.78))))
-            .tooltip(`Send to ${a.program?.name ?? "the agent"} (types it into its terminal)`)
-            .on_mouse_down("left", stop).on_click((_e, cx) => this.send(cx))
-            .child(ic("arrow-up", 15))))
-        .child(h_flex().h(36).px(12).gap(12).items_center().border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)
-          .child(div().min_w(0).on_mouse_down("left", stop).child(this.settings(c, v, d, scr) ?? div()))
-          .child(h_flex().ml_auto().gap(14).items_center().flex_none()
-            .when(keyMode, (x) => x.child(div().text_color(c.cyan).tooltip(`↑ ↓ ← → Enter Esc Tab and a menu's numbers go to ${name}; typing starts a message`).child("Keys → agent")))
-            .child(hint("⏎", "send", "lens-h-send", (_e, cx) => (this.input.value().trim() ? this.send(cx) : this.keys(cx, "enter")), `Send the message (empty: press Enter in ${name})`))
-            .child(hint("/", "commands", "lens-h-cmd", (_e, cx) => this.fillCommand("", cx), `${name}'s slash commands`))
-            .child(hint("esc", "interrupt", "lens-h-esc", (_e, cx) => this.keys(cx, "esc"), `Press Esc in ${name}`)))));
+        // The message gets its own full-width line.
+        .child(div().id("lens-msg").mx(18).mt(14).min_h(28).cursor_text().on_mouse_down("left", stop)
+          .child(Textarea.new(this.input).w_full().text_size(14.5).line_height(1.5).text_color(c.fg)))
+        // One toolbar: attach, who gets it and how, quick actions; the main action at the far right.
+        .child(h_flex().h(54).pl(10).pr(9).gap(6).items_center()
+          .child(iconButton(c, "lens-attach", "plus", (_e, cx) => this.pickAttachments(cx), { label: "Attach files or images (or drop them here, or paste with ⌘V)", size: 34, iconSize: 17 }).rounded_full())
+          .child(pill("lens-agent-chip").tooltip(`Messages go to this ${name} session`).on_mouse_down("left", stop)
+            .child(agentGlyph(c, a.program, 15)).child(a.program?.name ?? "Agent"))
+          .child(div().min_w(0).overflow_hidden().on_mouse_down("left", stop).child(this.settings(c, v, d, scr) ?? div()))
+          .child(iconButton(c, "lens-actions", "list-checks", () => this.actions(), { label: "Quick actions: ready-made prompts", size: 34, iconSize: 16 }).rounded_full())
+          .child(div().flex_1())
+          .when(keyMode, (x) => x.child(div().flex_none().mr(4).text_size(12).text_color(c.working)
+            .tooltip(`↑ ↓ ← → Enter Esc Tab and a menu's numbers go to ${name}; typing starts a message`).child("Keys → agent")))
+          .child(main)));
   }
 
   // ── Agent settings (Model / Effort / Mode), per agent: agents.js ───────────
@@ -875,7 +953,7 @@ export class Live {
     const locked = ad.idleOnly && (v.agent.status === "working" || v.agent.status === "blocked")
       ? `${ad.name} changes these between turns` : null;
     const pick = (what) => (it, cx) => this.apply(cx, v, what, it);
-    return h_flex().gap(4).items_center().min_w(0)
+    return h_flex().gap(6).items_center().min_w(0)
       .child(this.dropdown(c, v, "model", "Model", ad.models(on), model, pick("model"), locked ?? (ad.models(on).length ? null : `${ad.name}'s model list isn't available`)))
       .child(this.dropdown(c, v, "effort", "Effort", ad.efforts(on, model?.id), effort, pick("effort"), locked))
       .child(this.dropdown(c, v, "mode", "Mode", ad.modes(on), mode, pick("mode"), locked));
@@ -884,13 +962,13 @@ export class Live {
   dropdown(c, v, key, title, items, value, onPick, disabled) {
     const open = this.menuOpen === key && !disabled;
     const busy = this.switching?.address === v.address && this.switching.what === key;
-    const trigger = h_flex().id(`lens-dd-${key}`).h(26).px(8).gap(6).items_center().rounded(8).flex_none()
-      .text_size(12).bg(open ? c.w(0.06) : A(c.surface, 0))
-      .when(!disabled, (x) => x.cursor_pointer().hover((s) => s.bg(c.w(0.05))))
+    const trigger = h_flex().id(`lens-dd-${key}`).h(34).px(12).gap(6).items_center().rounded_full().flex_none()
+      .border(1).border_color(open ? c.w(0.16) : c.w(0.08)).text_size(12.5).bg(open ? c.w(0.06) : A(c.surface, 0))
+      .when(!disabled, (x) => x.cursor_pointer().hover((s) => s.bg(c.w(0.05))).active((s) => s.bg(c.w(0.08))))
       .when(Boolean(disabled), (x) => x.opacity(0.55).tooltip(disabled))
       .when(!disabled, (x) => x.tooltip(`${title}: change it in ${v.agent?.program?.name ?? "the agent"}`))
-      .child(div().text_color(A(c.fg3, 0.85)).font_weight(500).child(title))
-      .child(busy ? spinner(c, c.pink) : div().max_w(150).truncate().font_weight(500).text_color(open ? c.fg : c.fg2).child(value?.label ?? "—"))
+      .child(div().text_color(c.fg3).child(title))
+      .child(busy ? spinner(c, c.secondary) : div().max_w(150).truncate().font_weight(500).text_color(open ? c.fg : c.fg2).child(value?.label ?? "—"))
       .child(ic("chevron-down", 11, c.fg3));
     if (disabled || !items.length) return trigger;
     const rows = [];
@@ -907,9 +985,9 @@ export class Live {
         .child(v_flex().flex_1().min_w(0)
           .child(div().text_size(13).font_weight(500).text_color(on ? c.fg : c.fg2).child(it.label))
           .when(Boolean(it.hint), (x) => x.child(div().text_size(11).text_color(c.fg3).truncate().child(it.hint))))
-        .child(on ? ic("check", 13, c.pink) : div().w(13).flex_none()));
+        .child(on ? ic("check", 13, c.secondary) : div().w(13).flex_none()));
     }
-    const list = v_flex().id(`lens-dd-list-${key}`).w(280).max_h(360).overflow_y_scrollbar().p(6).rounded(10).border(1).border_color(c.line).bg(c.float)
+    const list = glass(c, v_flex().id(`lens-dd-list-${key}`).w(280).max_h(360).overflow_y_scrollbar().p(6))
       .child(div().px(8).pt(2).pb(6).text_size(11.5).text_color(c.fg3).child(`${title} for ${v.agent?.program?.name ?? "this agent"}`))
       .children(rows);
     return Popover.new(`lens-pop-${key}`).anchor("bottom_left").open(open)

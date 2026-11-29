@@ -338,7 +338,7 @@ export class Understand {
       const inSel = sel && l.n >= sel.start && l.n <= sel.end;
       const jump = this.jumpLine && l.n === this.jumpLine;
       rows.push(h_flex().id(`al-${i}`).min_w_full().flex_none().pr(12).cursor_pointer()
-        .when(Boolean(inSel), (e) => e.bg(A(c.pink, 0.07)))
+        .when(Boolean(inSel), (e) => e.bg(A(c.secondary, 0.08)))
         .when(!inSel && Boolean(jump), (e) => e.bg(c.w(0.05)))
         .when(!inSel, (e) => e.hover((s) => s.bg(c.w(0.025))))
         .on_click((_e, cx) => {
@@ -347,7 +347,7 @@ export class Understand {
           this.jumpLine = null;
           cx.notify();
         })
-        .child(div().w(3).flex_none().bg(inSel ? A(c.pink, 0.7) : l.changed ? A(c.success, 0.45) : A(c.term, 0)))
+        .child(div().w(3).flex_none().bg(inSel ? A(c.secondary, 0.7) : l.changed ? A(c.success, 0.45) : A(c.term, 0)))
         .child(div().w(40).flex_none().pr(12).text_right().text_color(A(c.fg3, 0.55)).child(String(l.n ?? "")))
         .child(highlight(c, l.code)));
       if (sel && l.n === sel.end) rows.push(this.selectionActions(c, sel));
@@ -370,7 +370,7 @@ export class Understand {
   selectionActions(c, sel) {
     const range = sel.start === sel.end ? `line ${sel.start}` : `lines ${sel.start}–${sel.end}`;
     const current = this.codeKey && this.codeKey.includes(`:${sel.path}:${sel.start}-${sel.end}:`) ? this.codeKey : null;
-    return v_flex().px(12).py(10).border_y(1).border_color(A(c.pink, 0.15)).bg(A(c.pink, 0.035)).font_family(F.sans)
+    return v_flex().px(12).py(10).border_y(1).border_color(A(c.tertiary, 0.2)).bg(A(c.tertiary, 0.05)).font_family(F.sans)
       .child(h_flex().mb(8).gap(8).items_center().text_size(11.5).text_color(c.fg3)
         .child(ic("file-code-2", 14, c.fg3)).child(div().font_weight(500).text_color(c.fg2).child(splitPath(sel.path).name)).child(range)
         .child(div().id("lens-clear-sel").ml_auto().px(6).rounded(4).font_weight(500).cursor_pointer().hover((s) => s.text_color(c.fg2))
@@ -378,7 +378,7 @@ export class Understand {
       .child(h_flex().flex_wrap().gap(6).children(ai.CODE_ACTIONS.map((a) => {
         const on = current && current.includes(`:${a.id}:`);
         return div().id(`ca-${a.id}`).h(26).px(10).rounded(8).flex().items_center().text_size(12).font_weight(500).cursor_pointer()
-          .bg(on ? A(c.pink, 0.15) : c.w(0.045)).text_color(on ? c.pink : c.fg2)
+          .bg(on ? A(c.tertiary, 0.16) : c.w(0.045)).text_color(on ? c.tertiary : c.fg2)
           .hover((s) => s.bg(c.w(0.08)).text_color(c.fg))
           .on_click((_e, cx) => this.codeAction(a.id, cx))
           .child(a.label);
@@ -427,7 +427,7 @@ export class Understand {
           .child(div().id("lens-ask").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
             .child(Input.new(this.input).w_full().h_full().text_size(14).text_color(c.fg)))
           .child(div().id("lens-send").size(32).flex_none().rounded(8).flex().items_center().justify_center().cursor_pointer()
-            .bg(busy ? c.w(0.04) : c.pink).text_color(busy ? c.fg3 : (c.t.accent_foreground ?? "#0b1430"))
+            .bg(busy ? c.w(0.04) : c.solid).text_color(busy ? c.fg3 : c.solidFg)
             .on_mouse_down("left", stop).on_click((_e, cx) => this.ask(this.input.value(), cx))
             .child(ic("arrow-up", 15))))
         .child(h_flex().h(36).px(12).gap(12).items_center().border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)

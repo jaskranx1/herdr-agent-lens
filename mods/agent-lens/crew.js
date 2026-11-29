@@ -4,7 +4,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
-import { C, A, F, dot, statusOf, agentTile, fmtK, VENDOR } from "./kit.js";
+import { C, A, F, dot, glass, statusOf, agentTile, fmtK, VENDOR } from "./kit.js";
 import { lite, skipTick } from "./perf.js";
 import { isClaude, findTranscript, readContext } from "./agentlog.js";
 
@@ -171,11 +171,7 @@ export class Crew {
 
   sortMenu(t) {
     const on = sortOf().id;
-    return v_flex()
-      .w_full()
-      .p(4)
-      .bg(t.popover)
-      .text_size(13)
+    return glass(C(), v_flex().size_full().p(6).text_size(13), { radius: 14, shadow: false })
       .child(div().px(8).pt(4).pb(4).text_size(12).text_color(t.dim).child("Sort agents"))
       .children(SORTS.map((s) => h_flex()
         .id(`sort-${s.id}`)
@@ -349,11 +345,11 @@ export class Crew {
           .flex()
           .items_center()
           .justify_center()
-          .when(a.focused, (el) => el.bg(c.surface).border(1).border_color(c.w(0.06)))
+          .when(a.focused, (el) => el.bg(c.selected))
           .when(!a.focused, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
           .tooltip(`${i + 1}. ${a.program?.name ?? "Agent"} · ${st.label} · ${a.space_name}`)
           .on_click(() => run("pane.focus", { pane: a.pane }))
-          .child(div().relative().child(agentTile(c, a.program, 24))
+          .child(div().relative().child(agentTile(c, a.program, 28))
             .child(div().absolute().right(-2).bottom(-2).size(10).rounded_full().bg(c.side).flex().items_center().justify_center().child(dot(st.color, st.pulse)))));
       }
       const c = C();
@@ -387,21 +383,19 @@ export class Crew {
           this.folded.has(a.address) ? this.folded.delete(a.address) : this.folded.add(a.address);
           cx.notify();
         }))
-        .child(agentTile(c, a.program, 26))
+        .child(agentTile(c, a.program, 32))
         .child(div().absolute().right(-2).bottom(-2).size(10).rounded_full().bg(c.side).flex().items_center().justify_center()
           .child(dot(st.color, st.pulse)));
       return h_flex()
         .id(`ag-${a.address}`)
         .relative()
         .px(8)
-        .h(48)
+        .h(52)
         .flex_none()
-        .rounded(10)
+        .rounded(12)
         .items_center()
-        .gap(8)
-        .border(1)
-        .border_color(a.focused ? c.w(0.06) : A(c.side, 0))
-        .when(a.focused, (el) => el.bg(c.surface))
+        .gap(10)
+        .when(a.focused, (el) => el.bg(c.selected))
         .when(!a.focused, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
         .cursor_pointer()
         .on_hover((on, cx) => {
@@ -455,8 +449,8 @@ export class Crew {
           open ? this.folded.add(g.id) : this.folded.delete(g.id);
           cx.notify();
         })
-        .child(div().truncate().font_weight(600).text_color(g.status === "working" ? t.working : t[g.status] ?? t.dim).child(g.label === "Working" ? "Running" : g.label === "Needs you" ? "Needs input" : g.label))
-        .when(byPriority || !open, (el) => el.child(div().text_color(t.dim).child(String(g.members.length))))
+        // A quiet group label with its count, like the design's "Programmer (2)".
+        .child(div().truncate().text_size(12.5).font_weight(500).text_color(t.dim).child(`${g.label === "Working" ? "Running" : g.label === "Needs you" ? "Needs input" : g.label} (${g.members.length})`))
         .child(div().flex_1())
         .when(!open, (el) => el
           .when(!byPriority && top && top !== "idle", (el) => el.child(this.status(t, { status: top }, true)))
@@ -493,7 +487,7 @@ export class Crew {
                 .text_color(t.dim)
                 .hover((s) => s.bg(C().w(0.05)).text_color(t.foreground))
                 .active((s) => s.bg(C().w(0.09)))
-                .on_click(() => openOverlay({ mod: "agent-lens", kind: "popup", width: 200, height: 140, props: { role: "crew", sortMenu: true } }))
+                .on_click(() => openOverlay({ mod: "agent-lens", kind: "popup", width: 200, height: 140, frame: "none", props: { role: "crew", sortMenu: true } }))
                 .tooltip(`Sort agents: ${sort.label}`)
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
             ),

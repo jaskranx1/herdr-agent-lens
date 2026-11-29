@@ -243,6 +243,28 @@ class Parser {
     if (at) this.lastAt = at;
     if (d.type === "assistant") this.assistant(d, m, at);
     else if (d.type === "user" && !d.isMeta) this.user(d, m, at);
+    else if (d.type === "attachment") this.queued(d, at);
+  }
+
+  /** A message you sent while the agent was working. Claude Code files it as a queued command
+   *  (an attachment, not a user line) when it takes it in mid-turn, so without this it never
+   *  showed as yours. Only your own: notifications and sub-agent hand-backs come the same way. */
+  queued(d, at) {
+    const q = d.attachment;
+    if (q?.type !== "queued_command" || q.isMeta || !(q.humanTurn || q.origin?.kind === "human")) return;
+    const text = (typeof q.prompt === "string" ? q.prompt : textOf(q.prompt)).trim();
+    if (!text || text.startsWith("<")) return;
+    this.prompt(`${d.uuid ?? q.source_uuid}-q`, q.timestamp ?? at, text);
+  }
+
+  /** Something you said: a "You" bubble in Build. */
+  prompt(id, time, text) {
+    // The same message filed twice (queued, then delivered as its own line) shows once. Only a
+    // queued copy counts: two real "continue"s, or an answer and a reply that match, both show.
+    const t = time ? Date.parse(time) : 0;
+    const queued = id.endsWith("-q");
+    if (this.events.slice(-6).some((e) => e.kind === "prompt" && (queued || e.id.endsWith("-q")) && e.body === text.slice(0, 6000) && Math.abs((e.time ? Date.parse(e.time) : 0) - t) < 120000)) return;
+    this.push({ id, kind: "prompt", time, title: firstLine(text), body: text.slice(0, 6000), status: "ok" });
   }
 
   assistant(d, m, at) {
@@ -287,6 +309,10 @@ class Parser {
         } else if (e.kind === "read" && !x.is_error) {
           e.meta = e.tool === "Read" ? `${out ? out.split("\n").length : 0} lines` : out ? `${out.split("\n").filter(Boolean).length} results` : null;
         } else if (x.is_error) e.output = out.slice(0, 1500);
+        // Your side of it: answers you picked for the agent's questions, or what you typed when
+        // you turned a step down. They live inside the tool result, but they're your messages.
+        const said = e.tool === "AskUserQuestion" && !x.is_error ? answersOf(d.toolUseResult, out) : x.is_error ? feedbackOf(out) : null;
+        if (said) this.prompt(`${x.tool_use_id}-you`, at, said);
       }
       return;
     }
@@ -310,7 +336,7 @@ class Parser {
       return;
     }
     if (text.startsWith("<")) return;
-    this.push({ id: `${d.uuid}-u`, kind: "prompt", time: at, title: firstLine(text), body: text.slice(0, 6000), status: "ok" });
+    this.prompt(`${d.uuid}-u`, at, text);
   }
 
   push(e) {
@@ -328,6 +354,35 @@ class Parser {
       permission: this.permission, lastAt: this.lastAt,
     };
   }
+}
+
+/** Your answers to an AskUserQuestion, one line each ("Header: choice"; just the choice when
+ *  there's one question), with any notes you typed. Read from the structured result when the
+ *  line has it, else from the result text ("Q"="A", ...). */
+function answersOf(r, out) {
+  const lines = [];
+  const qs = Array.isArray(r?.questions) ? r.questions : [];
+  if (r?.answers && typeof r.answers === "object") {
+    for (const [q, a] of Object.entries(r.answers)) {
+      const head = qs.find((x) => x.question === q)?.header ?? q;
+      const note = r.annotations?.[q]?.notes;
+      lines.push({ head, a: Array.isArray(a) ? a.join(", ") : String(a ?? ""), note });
+    }
+  } else {
+    for (const m of (out ?? "").matchAll(/"([^"]*)"="([^"]*)"/g)) lines.push({ head: m[1], a: m[2] });
+  }
+  if (!lines.length) return null;
+  const one = lines.length === 1;
+  return lines.map((l) => `${one ? "" : `${l.head}: `}${l.a}${l.note ? `\n${l.note}` : ""}`).join("\n");
+}
+
+/** What you typed when you rejected a tool call ("…the user said:\n<text>"); null if you only
+ *  rejected it or asked to clarify (that text is Claude Code's, not yours). */
+function feedbackOf(out) {
+  const m = /the user said:\n([\s\S]+)$/.exec(out ?? "");
+  const t = m?.[1]?.trim();
+  if (!t || /^The user wants to clarify these questions\./.test(t)) return null;
+  return t;
 }
 
 function toolEvent(x, at, uuid) {
@@ -356,6 +411,10 @@ function toolEvent(x, at, uuid) {
       return { ...e, kind: "agent", title: `Started a sub-agent: ${i.description ?? ""}`.trim(), body: i.prompt?.slice(0, 1500) };
     case "WebFetch": case "WebSearch":
       return { ...e, kind: "read", title: x.name === "WebSearch" ? `Searched the web: ${i.query ?? ""}` : `Fetched ${i.url ?? ""}`, detail: null };
+    case "AskUserQuestion": {
+      const n = Array.isArray(i.questions) ? i.questions.length : 1;
+      return { ...e, kind: "tool", title: n > 1 ? `Asked you ${n} questions` : "Asked you a question", detail: null };
+    }
     default:
       return { ...e, kind: "tool", title: `Used ${x.name}`, detail: null };
   }

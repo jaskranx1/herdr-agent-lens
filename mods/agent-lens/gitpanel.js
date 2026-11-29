@@ -6,7 +6,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Popover, Popup } from "gpui-base";
 import { checking, run, pickFolder, shared, layout } from "herdr";
-import { C, A, F, ic, find, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe } from "./kit.js";
+import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe } from "./kit.js";
 import { panelOpen, panelChild, setMode } from "./ctx.js";
 import { selectFile } from "./store.js";
 import { age } from "./perf.js";
@@ -218,7 +218,7 @@ export class GitPanel {
       .child(bar)
       .when(Boolean(repo), (e) => e.child(repo))
       // VS Code's progress line while something runs.
-      .child(busy ? breathe(div().h(2).mx(14).mt(4).rounded(1).bg(c.pink), 0.3, 900) : div().h(2).mt(4));
+      .child(busy ? breathe(div().h(2).mx(14).mt(4).rounded(1).bg(c.secondary), 0.3, 900) : div().h(2).mt(4));
   }
 
   // ── The view ───────────────────────────────────────────────────────────────
@@ -255,11 +255,11 @@ export class GitPanel {
     const p = this.primary();
     const off = p.off || Boolean(busy);
     const busyLabel = { commit: "Committing…", "commit-push": "Committing & Pushing…", "commit-sync": "Committing & Syncing…", sync: "Syncing…", push: "Pushing…", pull: "Pulling…", rebase: "Pulling…", fetch: "Fetching…", stage: "Staging…", unstage: "Unstaging…", discard: "Discarding…", "commit-amend": "Amending…", undo: "Undoing…", merge: "Merging…", "rebase-onto": "Rebasing…", abort: "Aborting…", continue: "Continuing…", resolve: "Resolving…", stash: "Stashing…", "stash-apply": "Applying stash…", "stash-pop": "Popping stash…", "stash-drop": "Dropping stash…", "stash-clear": "Dropping stashes…", "create-from": "Creating branch…", rename: "Renaming…", "delete-force": "Deleting…", "delete-remote": "Deleting…", "remote-add": "Adding remote…", "remote-remove": "Removing remote…", "fetch-from": "Fetching…", "pull-from": "Pulling…", "push-to": "Pushing…", "push-force": "Force-pushing…", tag: "Tagging…", "tag-delete": "Deleting tag…", "tag-delete-remote": "Deleting tag…", "push-tags": "Pushing tags…", "checkout-commit": "Checking out…", "cherry-pick": "Cherry-picking…", revert: "Reverting…", "pr-checkout": "Checking out PR…", clone: "Cloning…", init: "Initializing…", switch: "Switching…", track: "Checking out…", create: "Creating branch…", delete: "Deleting…" }[busy];
-    const fg = c.t.accent_foreground ?? "#0b1430";
+    const fg = c.solidFg;
     const half = (id) => h_flex().id(id).h_full().items_center().justify_center().on_mouse_down("left", stop)
-      .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(A("#ffffff", 0.12))));
-    const btn = h_flex().h(28).rounded(4).overflow_hidden()
-      .bg(off ? c.w(0.06) : c.pink).text_color(off ? c.fg3 : fg).text_size(13).font_weight(500)
+      .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(A("#000000", 0.08))));
+    const btn = h_flex().h(32).rounded(10).overflow_hidden()
+      .bg(off ? c.w(0.06) : c.solid).text_color(off ? c.fg3 : fg).text_size(13).font_weight(500)
       .child(half("lens-git-main").flex_1().gap(6)
         .when(!off, (e) => e.on_click((_e, cx) => { this.menu = false; p.run(cx); }))
         .child(ic(p.icon, 14)).child(busyLabel ?? p.label))
@@ -270,28 +270,28 @@ export class GitPanel {
           .child(ic("chevron-down", 13))));
     const hasRemote = S.remotes.length > 0 && !st.detached;
     const item = (id, icon, label, what, enabled = true) => h_flex().id(id).h(26).px(10).gap(8).items_center().rounded(4).text_size(12)
-      .text_color(enabled ? c.fg : c.fg3).when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.14))))
+      .text_color(enabled ? c.fg : c.fg3).when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))))
       .on_mouse_down("left", stop)
       .when(enabled, (e) => e.on_click((_e, cx) => { this.menu = false; this.commit(cx, what); }))
       .child(ic(icon, 13, enabled ? c.fg2 : c.fg3)).child(label);
     const anyStaged = st.files.some(isStaged);
     const amend = (id, label, only) => h_flex().id(id).h(26).px(10).gap(8).items_center().rounded(4).text_size(12).text_color(c.fg).cursor_pointer()
-      .hover((s) => s.bg(A(c.pink, 0.14))).on_mouse_down("left", stop)
+      .hover((s) => s.bg(c.w(0.06))).on_mouse_down("left", stop)
       .on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit-amend", { only }); })
       .child(ic("pencil", 13, c.fg2)).child(label);
     const sep = () => div().h(1).mx(6).my(4).bg(c.lineSoft);
     // VS Code's Commit button menu.
-    const menu = this.menu && p.menu && !off && v_flex().mt(4).p(4).rounded(6).border(1).border_color(c.line).bg(c.float)
+    const menu = this.menu && p.menu && !off && glass(c, v_flex().mt(4).p(4), { radius: 12, shadow: false })
       .child(item("lens-git-m-commit", "check", "Commit", "commit"))
       .child(item("lens-git-m-push", "arrow-up", "Commit & Push", "commit-push", hasRemote))
       .child(item("lens-git-m-sync", "refresh-cw", "Commit & Sync", "commit-sync", hasRemote && Boolean(st.upstream)))
       .child(sep())
       .child(h_flex().id("lens-git-m-staged").h(26).px(10).gap(8).items_center().rounded(4).text_size(12)
-        .text_color(anyStaged ? c.fg : c.fg3).when(anyStaged, (e) => e.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.14))))
+        .text_color(anyStaged ? c.fg : c.fg3).when(anyStaged, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))))
         .on_mouse_down("left", stop).when(anyStaged, (e) => e.on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit", { only: "staged" }); }))
         .child(ic("check", 13, anyStaged ? c.fg2 : c.fg3)).child("Commit Staged"))
       .child(h_flex().id("lens-git-m-all").h(26).px(10).gap(8).items_center().rounded(4).text_size(12).text_color(c.fg).cursor_pointer()
-        .hover((s) => s.bg(A(c.pink, 0.14))).on_mouse_down("left", stop).on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit", { only: "all" }); })
+        .hover((s) => s.bg(c.w(0.06))).on_mouse_down("left", stop).on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit", { only: "all" }); })
         .child(ic("check", 13, c.fg2)).child("Commit All"))
       .when(Boolean(st.oid), (e) => e.child(sep())
         .child(amend("lens-git-m-amend", "Commit (Amend)", null))
@@ -310,7 +310,7 @@ export class GitPanel {
         .child(button(c, "lens-git-op-abort", "secondary", `Abort ${opName}`, (_e, cx) => act(cx, "abort"), { disabled: Boolean(busy) })));
     return v_flex().px(12).pt(2).pb(10).gap(8)
       .when(Boolean(opBox), (e) => e.child(opBox))
-      .child(div().id("lens-git-msg").h(30).px(8).flex().items_center().rounded(4).border(1).border_color(c.line).bg(c.w(0.03)).cursor_text().on_mouse_down("left", stop)
+      .child(div().id("lens-git-msg").h(34).px(10).flex().items_center().rounded(10).bg(c.raised).cursor_text().on_mouse_down("left", stop)
         .child(Input.new(this.msg).w_full().h_full().text_size(13).text_color(c.fg)))
       .child(btn)
       .when(Boolean(menu), (e) => e.child(menu))
@@ -582,12 +582,12 @@ export class GitPanel {
     const S = sync(), busy = Boolean(S.busy);
     const key = `br:${b.name}`, hov = this.hover === key, asking = this.confirm === key;
     return h_flex().id(`lens-b-${remote ? "r" : "l"}-${b.name}`).h(24).pl(24).pr(8).gap(6).items_center()
-      .when(b.current, (e) => e.bg(A(c.pink, 0.07)))
+      .when(b.current, (e) => e.bg(A(c.secondary, 0.08)))
       .when(!b.current, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.04))))
       .on_hover((h, cx) => this.setHover(h, key, cx))
       .tooltip(`${b.current ? "You're on this branch" : remote ? `Check out ${b.name}` : `Switch to ${b.name}`} · ${b.subject} (${ago(Date.now() - b.at)} ago)`)
       .when(!b.current && !busy, (e) => e.on_click((_e, cx) => act(cx, remote ? "track" : "switch", { branch: b.name })))
-      .child(ic(b.current ? "circle-check" : remote ? "cloud" : "git-branch", 13, b.current ? c.pink : c.fg3))
+      .child(ic(b.current ? "circle-check" : remote ? "cloud" : "git-branch", 13, b.current ? c.secondary : c.fg3))
       .child(div().min_w(0).flex_1().truncate().font_family(F.mono).text_size(12).font_weight(b.current ? 700 : 400).text_color(b.current ? c.fg : c.fg2).child(b.name))
       .when(!remote && (b.ahead > 0 || b.behind > 0), (e) => e.child(div().flex_none().font_family(F.mono).text_size(10.5).text_color(c.fg2).child(`${b.behind}↓ ${b.ahead}↑`)))
       .when(!remote && b.gone, (e) => e.child(div().flex_none().text_size(10.5).text_color(c.warning).child("gone")))
@@ -708,7 +708,7 @@ export class GitPanel {
     const q = this.qp, rows = this.qpRows();
     const sel = Math.min(q.sel, Math.max(0, rows.length - 1));
     const w = Math.max(240, (find(layout(), "panel")?.size?.px ?? 344) - 16);
-    return v_flex().id("lens-git-qp").w(w).ml(8).mt(2).p(4).gap(4).rounded(6).border(1).border_color(c.line).bg(c.float).shadow_md()
+    return glass(c, v_flex().id("lens-git-qp").w(w).ml(8).mt(2).p(6).gap(4))
       .on_key_down((e, cx) => {
         if (e.key === "escape") { this.qp = null; this.qpInput.set_value(""); cx.notify(); }
         else if (e.key === "down" && rows.length) { q.sel = Math.min(rows.length - 1, sel + 1); cx.notify(); }
@@ -717,7 +717,7 @@ export class GitPanel {
       .child(h_flex().h(20).pl(4).gap(4).items_center()
         .child(div().flex_1().min_w(0).truncate().text_size(11).font_weight(600).text_color(c.fg2).child(q.title))
         .child(iconButton(c, "lens-git-qp-x", "x", (_e, cx) => { this.qp = null; this.qpInput.set_value(""); cx.notify(); }, { size: 18, iconSize: 11, label: "Close (Esc)" })))
-      .child(div().id("lens-git-qp-in").h(28).px(8).flex().items_center().rounded(4).border(1).border_color(c.pink).bg(c.w(0.03)).cursor_text().on_mouse_down("left", stop)
+      .child(div().id("lens-git-qp-in").h(32).px(10).flex().items_center().rounded(8).border(1).border_color(A(c.secondary, 0.6)).bg(c.w(0.03)).cursor_text().on_mouse_down("left", stop)
         .child(Input.new(this.qpInput).w_full().h_full().text_size(12.5).text_color(c.fg)))
       .when(Boolean(q.hint), (e) => e.child(div().px(4).text_size(11).line_height(1.4).text_color(c.fg3).child(q.hint)))
       .when(q.loading, (e) => e.child(div().px(4).py(4).child(skeleton(c, 3))))
@@ -725,8 +725,8 @@ export class GitPanel {
       .when(q.list && !q.loading && !rows.length, (e) => e.child(div().px(4).py(4).text_size(11.5).text_color(c.fg3)
         .child(this.qpInput.value().trim() && q.text ? `Press Enter to use “${this.qpInput.value().trim()}”` : q.empty ?? "No matching results")))
       .when(rows.length > 0, (e) => e.child(v_flex().id("lens-git-qp-list").max_h(260).overflow_y_scroll()
-        .children(rows.map((x, i) => h_flex().id(`lens-git-qp-${i}`).h(26).px(6).gap(8).flex_none().items_center().rounded(4).cursor_pointer()
-          .when(i === sel, (r) => r.bg(A(c.pink, 0.16)))
+        .children(rows.map((x, i) => h_flex().id(`lens-git-qp-${i}`).h(28).px(8).gap(8).flex_none().items_center().rounded(8).cursor_pointer()
+          .when(i === sel, (r) => r.bg(A(c.secondary, 0.16)))
           .when(i !== sel, (r) => r.hover((s) => s.bg(c.w(0.05))))
           .on_mouse_down("left", stop)
           .on_click((_e, cx) => this.qpAccept(cx, x))
@@ -800,11 +800,11 @@ export class GitPanel {
     const repo = Boolean(st) && !S.error && !unsafeRoot();
     const hasRemote = repo && S.remotes.length > 0;
     const run = (fn) => (_e, cx) => { if (busy) return; this.more = false; this.moreGroup = null; fn(cx); cx.notify(); };
-    const item = (id, label, fn, enabled = true) => h_flex().id(`lens-git-more-${id}`).h(24).pl(this.moreGroup ? 22 : 10).pr(10).items_center().rounded(4).text_size(12)
+    const item = (id, label, fn, enabled = true) => h_flex().id(`lens-git-more-${id}`).h(28).pl(this.moreGroup ? 22 : 10).pr(10).items_center().rounded(8).text_size(12)
       .text_color(enabled && !busy ? c.fg : c.fg3).on_mouse_down("left", stop)
-      .when(enabled && !busy, (e) => e.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.14))).on_click(run(fn)))
+      .when(enabled && !busy, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))).on_click(run(fn)))
       .child(label);
-    const group = (id, label) => h_flex().id(`lens-git-mg-${id}`).h(24).px(10).items_center().rounded(4).text_size(12).cursor_pointer()
+    const group = (id, label) => h_flex().id(`lens-git-mg-${id}`).h(28).px(10).items_center().rounded(8).text_size(12).cursor_pointer()
       .text_color(c.fg).bg(this.moreGroup === id ? c.w(0.06) : A(c.float, 0)).hover((s) => s.bg(c.w(0.06)))
       .on_mouse_down("left", stop).on_click((_e, cx) => { this.moreGroup = this.moreGroup === id ? null : id; cx.notify(); })
       .child(div().flex_1().child(label)).child(ic(this.moreGroup === id ? "chevron-down" : "chevron-right", 12, c.fg3));
@@ -898,7 +898,7 @@ export class GitPanel {
       ...(S.gh ? [group("github", "GitHub")] : []),
     ];
     if (repo && g) rows = [group(g, { commit: "Commit", changes: "Changes", pullpush: "Pull, Push", branch: "Branch", remote: "Remote", stash: "Stash", tags: "Tags", github: "GitHub" }[g]), ...rows];
-    return v_flex().id("lens-git-more").w(256).mt(4).p(4).rounded(6).border(1).border_color(c.line).bg(c.float).shadow_md()
+    return glass(c, v_flex().id("lens-git-more").w(256).mt(4).p(6))
       .child(v_flex().id("lens-git-more-list").max_h(400).overflow_y_scroll().children(rows));
   }
 
@@ -942,7 +942,7 @@ export class GitPanel {
       .children(P.items.slice(0, 20).map((p) => {
         const key = `pr:${p.number}`, hov = this.hover === key, mine = p.headRefName === S.st?.head;
         return h_flex().id(`lens-pr-${p.number}`).h(24).pl(24).pr(8).gap(6).items_center().cursor_pointer()
-          .when(mine, (e) => e.bg(A(c.pink, 0.07)))
+          .when(mine, (e) => e.bg(A(c.secondary, 0.08)))
           .hover((s) => s.bg(c.w(0.04)))
           .on_hover((h, cx) => this.setHover(h, key, cx))
           .tooltip(`#${p.number} ${p.title} · ${p.headRefName} · ${p.author?.login ?? ""}`)
@@ -980,7 +980,7 @@ export class GitPanel {
     const visPick = segmented(c, "lens-git-vis", [{ id: "public", label: "Public" }, { id: "private", label: "Private" }], this.visibility, (id, cx) => { this.visibility = id; cx.notify(); }, { fill: false });
     const noCommit = !st.oid;
     let body = v_flex().gap(8)
-      .child(h_flex().gap(6).items_center().child(ic("cloud-upload", 14, c.pink)).child(div().text_size(13).font_weight(600).text_color(c.fg).child("Publish to GitHub")))
+      .child(h_flex().gap(6).items_center().child(ic("cloud-upload", 14, c.secondary)).child(div().text_size(13).font_weight(600).text_color(c.fg).child("Publish to GitHub")))
       .when(noCommit, (e) => e.child(div().text_size(11.5).text_color(c.warning).child("Make a first commit above, then publish.")));
     if (gh) {
       body = body
@@ -1006,6 +1006,6 @@ export class GitPanel {
           .when(local && S.ghCli, (e) => e.child(button(c, "lens-git-gh-recheck", "ghost", "I signed in", (_e, cx) => checkGhAuth(cx, true))))
           .child(button(c, "lens-git-connect", "primary", [ic("cloud-upload", 13), S.busy === "connect" ? "Connecting…" : "Connect & push"], (_e, cx) => this.connect(cx), { disabled: busy || noCommit })));
     }
-    return v_flex().p(12).rounded(6).border(1).border_color(A(c.pink, 0.25)).bg(A(c.pink, 0.04)).child(body);
+    return v_flex().p(12).rounded(6).border(1).border_color(c.line).bg(c.surface).child(body);
   }
 }

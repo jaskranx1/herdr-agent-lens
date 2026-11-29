@@ -41,15 +41,44 @@ export function readScreen(text) {
   const opts = [];
   let first = -1;
   tail.forEach((l, k) => { const m = OPTION.exec(l.replace(/[│╭╮╰╯─]/g, " ")); if (m && m[2].length < 160) { if (first < 0) first = k; opts.push({ key: m[1], label: m[2], selected: /^\s*[│ ]*[❯›>]/.test(l) }); } });
+  // No numbers: a cursor menu ("❯ No, exit" over "  Yes, I trust this folder", Claude Code's
+  // folder-trust prompt). Its options are the lines lined up with the cursor line's text; they're
+  // answered with ↑/↓ and Enter. The agent's own prompt box ("❯ " under a rule) has no such
+  // neighbours, so it never counts.
+  const numbered = opts.length >= 2;
+  if (!numbered) {
+    opts.length = 0;
+    const clean = (l) => l.replace(/[│╭╮╰╯]/g, " ").replace(/\s+$/, "");
+    let at = -1;
+    for (let k = tail.length - 1; k >= 0 && at < 0; k--) if (/^\s*[❯›]\s+\S/.test(clean(tail[k]))) at = k;
+    if (at >= 0) {
+      const col = /^\s*[❯›]\s+/.exec(clean(tail[at]))[0].length; // where the options' text starts
+      const sib = (l) => { const t = clean(l); return t.length > col && !t.slice(0, col).trim() && /\S/.test(t[col]) && t.length - col < 160; };
+      let top = at, bottom = at;
+      while (top - 1 >= 0 && sib(tail[top - 1])) top--;
+      while (bottom + 1 < tail.length && sib(tail[bottom + 1])) bottom++;
+      if (bottom > top) {
+        first = top;
+        for (let k = top; k <= bottom; k++) opts.push({ key: null, label: clean(tail[k]).slice(col).trim(), selected: k === at });
+      }
+    }
+  }
   let question = [];
-  if (opts.length >= 2 && first > 0) {
+  if (!numbered && opts.length >= 2) {
+    // The question is the paragraph above with a "?" in it (a link line sits just above the
+    // options of Claude Code's trust prompt).
+    let q = -1;
+    for (let k = first - 1; k >= Math.max(0, first - 12) && q < 0; k--) if (tail[k].includes("?")) q = k;
+    while (q > 0 && tail[q - 1].trim()) q--;
+    for (let k = q; q >= 0 && k < first && tail[k].trim(); k++) question.push(tail[k].replace(/[│╭╮╰╯─]/g, "").trim());
+  } else if (opts.length >= 2 && first > 0) {
     for (let k = first - 1; k >= Math.max(0, first - 10); k--) {
       const l = tail[k].replace(/[│╭╮╰╯─]/g, "").trim();
       if (!l) { if (question.length) break; continue; }
       question.unshift(l);
     }
   }
-  return { working, perm: perm ?? "default", choice: opts.length >= 2 ? { question: question.join("\n"), options: opts } : null };
+  return { working, perm: perm ?? "default", choice: opts.length >= 2 ? { question: question.join("\n"), options: opts, numbered } : null };
 }
 
 async function screenOf(address) {
@@ -339,14 +368,32 @@ export async function loadCustomCommands(kind, cwd, on) {
 
 /** Sends `text` to the agent: a simple slash command is typed key by key (so the agent's own
  *  command menu handles it exactly as when you type it), anything else is pasted and submitted. */
-export async function sendText(cx, address, text) {
+export async function sendText(cx, address, text, { files = 0 } = {}) {
   if (/^\/[a-z0-9][a-z0-9\-.=,'\[\]`; ]*$/.test(text) && text.length <= 200) {
     const r = await hc(["keys", address, ...[...text].map(keyName)]);
     if (r.code !== 0) return r;
     await cx.sleep(250); // let the agent's command menu settle (Codex buffers fast keys as a paste)
     return hc(["keys", address, "enter"]);
   }
-  return hc(["send", address, text]);
+  const r = await hc(["send", "--json", address, text]);
+  if (r.code !== 0 || !files) return r;
+  // With attachments, Claude Code turns each "@image" into an attachment after the paste; the
+  // Enter that hc send presses can land first and be lost, leaving the message in its prompt.
+  // So: if the turn didn't start, press Enter again once the agent is idle, a little later each
+  // time. Never while it's asking something (blocked): Enter would answer that question.
+  let started = null;
+  try { started = JSON.parse(r.stdout).started ?? null; } catch {}
+  if (started === true) return r;
+  for (let i = 0; i < 4; i++) {
+    await cx.sleep(400 + 150 * Math.min(files, 10) + 400 * i);
+    let state = null;
+    try { state = JSON.parse((await hc(["get", address])).stdout).status?.state ?? null; } catch {}
+    // Only when it's surely waiting at its prompt: working, asking (blocked), or a status that
+    // can't be read (unknown, failed) all leave it alone.
+    if (state !== "idle" && state !== "done") return r;
+    await hc(["keys", address, "enter"]);
+  }
+  return r;
 }
 
 

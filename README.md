@@ -28,8 +28,9 @@ you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace with four mode
 - **Publish to GitHub**: a project with no remote gets a Publish card: one click with the GitHub CLI
   (public or private), or create it on github.com and paste the URL.
 
-A sidebar lists your Projects and The crew (every agent and its status). Quiet graphite look
-with one cobalt accent; color is kept for code, diffs and the Git graph.
+A sidebar lists your Projects and The crew (every agent and its status). Warm charcoal
+look: rounded panels on a dark frame, amber for what's active, teal for selections, violet for AI,
+and white primary buttons; the Git graph's branches each get their own color.
 
 ![Agent Lens](preview.png)
 
@@ -77,9 +78,10 @@ herdr-app do layout.switch --name agent-lens
 
 ### What's new
 
-- **Look:** graphite neutrals with a single cobalt accent instead of the dusk palette; no glows
-  or skyline; a flat brand mark; Manrope and JetBrains Mono only; hover and press states on every
-  control.
+- **Look:** warm charcoal panels with rounded corners on a dark frame, one amber accent for tabs
+  and selection, white primary buttons, green status pills, underline tabs; no glows or skyline;
+  a flat brand mark; Geist and JetBrains Mono (both ship with Herdr); hover and press states on
+  every control.
 - **Git panel:** Clone Repository and Initialize Repository, the "…" More Actions menu (floating),
   Merge Changes with Continue / Abort, Stashes, commit actions in the Graph, branch merge / rebase
   / rename, open pull requests with Checkout, and **Git: …** palette commands.
@@ -87,6 +89,29 @@ herdr-app do layout.switch --name agent-lens
   never another conversation from the same folder.
 - **Changes / Understand:** follow a project switch at once instead of showing the previous
   project's folder for a while.
+- **Agents:** each agent shows its company's logo: Claude for Claude Code, OpenAI (ChatGPT) for
+  Codex, Gemini's sparkle, and Copilot, Cursor, Grok, Kimi and the rest from Herdr's own icons.
+  They sit in dark round tiles in the crew and the session card, and before the agent's messages.
+- **Conversation:** the Build view reads like a chat: your messages in light speech bubbles on
+  the right (attached images and files as named chips, not long paths), the agent's in dark
+  bubbles beside its logo, each with its name and time. Everything you say is a bubble: messages
+  you send while the agent is still working, the options you pick when it asks you a question, and
+  what you type when you turn a step down (before, these showed with no box or not at all).
+- **Questions in the terminal:** a menu without numbers (like Claude Code's "Do you trust this
+  folder?") now shows as options you can click in Build, not only as screen text.
+- **Message box:** a large rounded box whose text area grows with your message (up to 8 lines;
+  Enter sends, Shift+Enter adds a line) and one toolbar of pills (attach, agent, Model, Effort,
+  Mode, Actions); the round main button is Send, or Stop while the agent works.
+- **Glass menus:** menus, pickers and dropdowns float as frosted-looking glass (a translucent
+  tint, a light top edge and a soft shadow).
+- **Session panel:** a raised white card with the agent, its live context and its model, then the
+  numbers you check most (time working, last reply) as tiles, the current task and plan, and recent
+  activity. It fits on one screen with no scrollbar: Recent activity shows as many steps as fit, and
+  **View all** opens the rest in Activity.
+- **Composer:** a message with pasted images or attached files now sends. Before, Claude Code
+  could still be turning the images into attachments when Enter arrived, so the message stayed in
+  its prompt; Agent Lens now presses Enter again once the agent is idle. A message you already sent
+  no longer comes back into the box when Agent Lens reloads.
 
 **Remove:** switch back to `main`, then delete `layouts/agent-lens.*`, `themes/agent-lens.json`,
 `mods/agent-lens/` and `data/agent-lens/` from `~/.config/herdr-app/`.
@@ -156,7 +181,10 @@ from scratch. One mod (`mods/agent-lens/`), one role per layout block (`props.ro
 ## Credits and licenses
 
 - Code and art: see [LICENSE](LICENSE).
-- Fonts: Manrope, SIL Open Font License (`mods/agent-lens/fonts/OFL-Manrope.txt`).
+- Fonts: Geist and JetBrains Mono, which ship with Herdr.
 - Icons: [Lucide](https://lucide.dev), ISC (`mods/agent-lens/icons/LICENSE-Lucide.txt`).
+- Agent logos (Claude, OpenAI, Gemini): [LobeHub icons](https://github.com/lobehub/lobe-icons),
+  MIT (`mods/agent-lens/logos/LICENSE-LobeHub.txt`). The marks belong to their companies and are
+  shown only to say which agent is running.
 - `projects.js`, `crew.js`, `header.js` are derived from Herdr's shipped mods; Herdr's own terms
   apply to those parts.

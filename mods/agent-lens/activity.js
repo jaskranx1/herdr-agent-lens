@@ -30,7 +30,7 @@ export function visual(c, e) {
     case "read": return { icon: "file-text", tone: c.fg3 };
     case "edit": return { icon: e.tool === "Write" ? "file-plus-2" : "file-pen", tone: c.fg3 };
     case "plan": return { icon: "list-todo", tone: c.fg3 };
-    case "prompt": return { icon: "message-square-text", tone: c.pink };
+    case "prompt": return { icon: "message-square-text", tone: c.tertiary };
     default: return { icon: "message-square-text", tone: c.fg3 };
   }
 }

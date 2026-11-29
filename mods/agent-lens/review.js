@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { exec, openOverlay, closeOverlay, props, shared, setShared, checking } from "herdr";
-import { C, A, F, ic, badge, aiBadge, verifiedBadge, button, iconButton, segmented, meter, emptyState, stat, plusMinus, lineRow, highlight, splitPath, skeleton, stop } from "./kit.js";
+import { C, A, F, ic, badge, aiBadge, verifiedBadge, button, iconButton, segmented, meter, emptyState, stat, plusMinus, lineRow, highlight, splitPath, skeleton, stop, glass } from "./kit.js";
 import { store, refresh, diffOf, poll, REVIEW, reviewOf, setReview, selectedFile, selectFile, FILE_STATUS } from "./store.js";
 import { age } from "./perf.js";
 import { splitRows } from "./git.js";
@@ -58,14 +58,14 @@ export class Review {
     const c = C();
     const { root, path, overlay } = props();
     const now = reviewOf(root, path);
-    return v_flex().w_full().p(6).bg(c.float)
+    return glass(c, v_flex().size_full().p(6), { radius: 14, shadow: false })
       .children(Object.entries(REVIEW).map(([k, r]) => {
         const tone = k === "reviewed" ? c.success : k === "question" ? c.cyan : k === "attention" ? c.warning : c.fg3;
         return h_flex().id(`rv-${k}`).h(32).px(8).gap(10).rounded(8).items_center().text_size(13).font_weight(500).text_color(c.fg2).cursor_pointer()
           .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
           .on_click(() => { setReview(root, path, k); closeOverlay(overlay); })
           .child(ic(r.icon, 14, tone)).child(div().flex_1().child(r.label))
-          .when(k === now, (e) => e.child(ic("check", 13, c.pink)));
+          .when(k === now, (e) => e.child(ic("check", 13, c.secondary)));
       }))
       .child(div().mt(4).pt(8).px(8).pb(4).border_t(1).border_color(c.lineSoft).text_size(11.5).line_height(1.4).text_color(c.fg3)
         .child("Review marks are yours alone. Herdr never approves or commits changes for you."));
@@ -169,7 +169,7 @@ export class Review {
       .child(plusMinus(c, f.add, f.del, 12))
       .child(h_flex().ml_auto().gap(8).items_center()
         .child(button(c, "lens-rv-menu", "secondary", [ic(REVIEW[rv].icon, 13, rv === "none" ? c.fg3 : rv === "reviewed" ? c.success : rv === "question" ? c.cyan : c.warning), REVIEW[rv].label, ic("chevron-down", 12, c.fg3)],
-          () => openOverlay({ mod: "agent-lens", kind: "popup", width: 248, props: { role: "review", reviewMenu: true, root: d.root, path: f.path } })))
+          () => openOverlay({ mod: "agent-lens", kind: "popup", width: 248, frame: "none", props: { role: "review", reviewMenu: true, root: d.root, path: f.path } })))
         .child(button(c, "lens-rv-done", "primary", [ic("check", 13), rv === "reviewed" ? "Reviewed" : "Mark as reviewed"], () => setReview(d.root, f.path, "reviewed"), { disabled: rv === "reviewed" }))
         .child(iconButton(c, "lens-explain-file", "lightbulb", () => { setMode("review"); showPanel("intel"); }, { label: "Explain this change (Review panel)" }))
         .when(f.status !== "deleted" && !d.on, (e) => e.child(iconButton(c, "lens-open-file", "external-link", () => exec("open", [`${d.root}/${f.path}`]), { label: "Open in its default app" }))));

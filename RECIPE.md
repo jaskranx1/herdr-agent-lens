@@ -4,27 +4,111 @@ A Herdr workspace for watching, understanding and reviewing what your AI coding 
 A sidebar with your Projects and The Crew (every agent and its status); session tabs; and a
 mode bar that switches the work area between a rich live view of the agent's session (Build),
 plain-language explanations of the current change (Understand), a diff reviewer (Changes) and
-the agent's timeline (Activity), with a context panel that follows the mode. ported from the Figma Make design "Redesign Herdr Workspace", then unslopped: graphite, one accent.
+the agent's timeline (Activity), with a context panel that follows the mode. ported from the Figma Make design "Redesign Herdr Workspace", restyled warm: charcoal panels, one amber accent.
 
 ## What you see
 
-- **Theme** `themes/agent-lens.json` (unslopped 2026-11-29): graphite neutrals, sidebar/panel
-  `#0f0f10`, canvas `#141415`, surface `#19191b`, popover `#1f1f21`, raised `#232325`, terminal
-  `#111112`, borders `#232325` / `#2c2c2f`, text `#ededed` / `#a1a1a6` / `#85858b`. One accent,
-  cobalt `#6e9bff` (text on it `#0b1430`; `c.pink` in code is this accent), used only for the main action, the selection and focus. Cyan, purple, champagne
-  and coral live in ANSI and appear only in content (code highlighting, Git graph lanes, file
-  states), never in the chrome; status: working cyan, blocked `#e9b66f`, done `#4cc38a`. Fonts:
-  Manrope (UI, weights 400/500, 600 rare) and JetBrains Mono (figures, meta); `F.display` is an
-  alias of Manrope. Sentence case everywhere, no tracked caps, no glows.
+- **Theme** `themes/agent-lens.json` (warm, from the person's reference shots, 2026-11-29): window
+  frame and cards `#14130f`, panels `#1a1814`, controls `#262420`, popover `#23221e`, selected row
+  `#31302c`, borders `#2a2824` / `#34322e`; text `#f2efe8` / `#a8a49c` / `#8b8985`. Three accents, each
+  with a job (`c.primary` / `c.secondary` / `c.tertiary` in `kit.js`): amber `#edb843` (primary;
+  `c.pink` is the same) only for tab underlines and the dots that need you (unexplained changes,
+  an update ready); teal `#7fc4c9` (secondary) for selections and current items (current branch,
+  your pull request, the highlighted command or pick, selected code lines, menu checks, the Git
+  busy line); violet `#a99bd6` (tertiary) for AI and learning (the code question box, the learning
+  meter, your prompts in Activity). Menu hovers and the input field stay neutral. Primary buttons
+  are near-white `#f7f5f0` with dark text (`solid`). Status: working green `#4ad07f` (shown as a
+  soft pill, text on a 14% tint), blocked coral `#f08a5d`, done blue `#8ab4f8`. Code is nearly
+  monochrome (keywords `#a8a49c`, literals sand `#e3c48f`); diff rows green 11% / red 14% tints.
+  Fonts: Geist (UI, shipped with Herdr) and JetBrains Mono; `F.display` is an alias.
+- **Frame:** the root has 8px padding and gaps: the sidebar, the workbench and the context panel
+  are separate panels (16px corners, 1px `border`), the top bar sits on the frame with no fill.
+  The mode bar and panel head round their own top corners (15px) so nothing pokes out.
+- **Agents:** every agent shows its company's logo. Claude Code shows Claude's coral starburst,
+  Codex the OpenAI (ChatGPT) mark in warm white, Gemini its four-color sparkle: `logos/*.svg`
+  (LobeHub icons, MIT, `logos/LICENSE-LobeHub.txt`), mapped by `program.key` in `BRAND` in
+  `kit.js`. Every other agent uses Herdr's own program icon (`program.icon`, already its real
+  logo: Copilot, Cursor, Grok, Kimi, Kiro, Amp…): full-color ones as they are, one-color ones in
+  their brand tint (`program.tile` when it isn't the plain `#1c1d21`) or warm white
+  (`agentGlyph`). In the crew and the session card the logo sits in a dark round tile
+  (`agentTile`, 32px / 40px) with the status dot on it; the live view marks the agent's messages
+  with the 16px logo. Shells and other programs keep a quiet one-color icon.
+- **Conversation (Build's rich view):** your messages are near-white speech bubbles on the right
+  (`solid`, dark text, 18px corners with a 6px corner at the bottom right, at most 620px) under
+  "You · 14:35"; "@path" attachments at the front of the message show as chips (image or file
+  icon and the file name, the path in a tooltip) above the text. The agent's are dark `raised`
+  bubbles (6px corner at the top left, toward its logo) beside its logo tile (28px) under
+  "Claude Code · 14:34". Short plain replies
+  size to their text; longer ones (markdown, code) fill the bubble up to 780px. Reads, edits and
+  commands stay as compact rows between them. Every message you send is a bubble, whatever way
+  Claude Code filed it: a plain user line; a message typed while the agent works (an
+  `attachment` line with `type: "queued_command"` and `origin.kind: "human"` or `humanTurn`;
+  notifications and sub-agent hand-backs come the same way and are skipped); the options you
+  picked in an AskUserQuestion (`toolUseResult.answers`, "Header: choice" per line, plus notes);
+  and what you typed when rejecting a tool call ("…the user said:\n<text>", but not Claude Code's
+  own "wants to clarify" text). A queued message that later arrives as a normal line shows once.
+  The composer is a 16px-corner `raised` box: agent
+  chip, a sans-serif input, attach, Actions and a white "Send" button with the paper-plane icon
+  ("Run" with a return arrow for a shell), with the Model / Effort / Mode row under it.
+- **Composer (UX pass):** a 24px-corner `raised` box (neutral border, lighter while you type):
+  attachments as round chips, then the message in a text area that grows with it from 1 to 8
+  lines (`TextareaState.set_auto_grow(1, 8)`, soft wrap; placeholder "Message the agent ·
+  / commands", no key hints). Plain Enter is caught by the view's key handler (`onKey`)
+  and sends (or picks the highlighted command); Shift+Enter reaches the text area as a new line.
+  then one toolbar: + (attach), the agent pill (logo + name), the Model / Effort / Mode pills
+  (34px, round), Actions, and the main button at the far right: a 36px round white Send (↑)
+  with something to send, a white Stop (■, presses Esc, the agent's interrupt) while it works
+  and the box is empty, quiet otherwise. Key hints live in the placeholder and tooltips. Drop
+  files on it to attach (Herdr reports no drag-over, so there's no drop-zone highlight).
+- **Session card (UX pass):** header (44px logo tile, name, status pill, vendor), details
+  (Model, Machine, Branch, Started) under a hairline; "This session" as three tiles (Context,
+  Working for / Session, Last reply: figure first, unit or age under it, explanations in ⓘ
+  tooltips) and one quiet "From <agent>'s session log" line.
+- **Session panel, main card:** the one bright thing in the panel: a near-white card with 28px
+  corners set in a thin off-white bezel (a 4px ring of `solid` at 12% with a 22% edge, 32px
+  corners, `shadow_2xl`). Its fill shifts from `#ffffff` to warm off-white `#e8e3d9`
+  (`vGradient` in `kit.js`: GPUI paints no gradients on elements and draws images "contain", so
+  it's thin bands between two solid strips twice the radius tall, because GPUI caps a corner at
+  half an element's height). Dark ink (`solid_foreground`): the logo in a 44px dark circle with
+  the 18px name and vendor beside it; "Context ⓘ" with the status pill at the right of the same
+  line; the live context as a 42px figure ("829.9k tokens", or "% of window" with a dark meter);
+  a dark pill with the model in mono.
+- **Session panel, "This session" (secondary):** a raised dark tray (`raised`, 24px corners, 8px
+  padding, 7% hairline) holding two inset tiles (`surface`, 16px corners): Working for (with a
+  pulsing green dot while the agent works; "Session" otherwise) and Last reply (28px figure,
+  "tokens" beside it, its age under it, ⓘ tooltip). Side by side when the panel is 400px or
+  wider, stacked otherwise. Under them quiet rows with icons: Started (history), Branch.
+  Figures and units share a baseline by hand (bottom-aligned at line height 1, unit lifted
+  2 to 3px) since GPUI doesn't align text baselines.
+- **Session panel fits one screen (no scrollbar):** the person asked for the whole Session view
+  without scrolling. Session mode's root is `overflow_hidden` (Learn, Review and Details still
+  scroll); the main card is compact (16px padding, 36px logo, 16px name, 34px figure, 26px model
+  pill); the two tiles are always side by side (12px padding, 22px figures); "From session log"
+  sits at the right of the "This session" title; Current task is at most 150 characters with the
+  plan shown as 4 steps around the one in progress (the last 4 once all are done) and a done/total
+  count; Recent activity takes the rest (`flex_1`, `min_h(0)`) and shows as many 32px rows as fit,
+  counted in its `on_size_change` (window px ÷ `settings().zoom`), notifying only when the count
+  changes (its height doesn't depend on its rows, so it settles at once).
+- **Floating surfaces (glass):** the Git "…" menu, quick pick and Commit ▾ menu, the composer's
+  Model / Effort / Mode dropdowns, and the Actions, crew-sort and review-mark popups use `glass()`
+  in `kit.js`: a translucent warm tint (`popover` at 84%), a 10% white hairline, a brighter 1px
+  line along the top edge and a large soft shadow; rows inside have 8px corners (14 outer less 6
+  padding). Popups are opened with `frame: "none"` so Herdr's opaque frame doesn't cover it.
+  GPUI can't blur what lies behind an element (Herdr's only blur, the layout's `window_blur`,
+  shows the desktop through the whole window), so this is frosted-looking glass, not a real
+  backdrop blur. Herdr's own menus (right-click, + New session) keep Herdr's look.
+- **Tabs:** the mode bar (Build · Understand · Changes · Activity) and the panel head
+  (Session · Files · Git, the first named after the mode) are underline tabs (`underlineTabs` in
+  `kit.js`): 13.5px labels, a 2px amber line under the chosen one.
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.
-- **Radius:** keycaps and tags 4, controls and rows 8, segmented tracks 10, cards 12, big cards 16.
+- **Radius:** keycaps 4, buttons and inputs 10, rows 12, cards and panels 16, chips full.
 - **States:** every control has hover (a 4–5% white step) and press (`.active`, a deeper step);
   primary buttons darken on press. GPUI transitions only opacity and size, so colors switch
   instantly.
-- **Sidebar** 240px: brand row 60px (flat cobalt sunset mark 28px, "Agent Lens" 15px, collapse button
-  on hover); Projects (32px rows, 18px mono letter tiles, accent bar + neutral fill on the active
-  one, "N active" and a status dot); The crew (48px rows: 26px tile with status dot, name +
+- **Sidebar** 240px: brand row 60px (flat amber sunset mark 28px, "Agent Lens" 15px, collapse button
+  on hover); Projects (32px rows, 18px mono letter tiles, a `#31302c` fill on the active
+  one, "N active" and a status dot); The crew ("Running (1)" group labels; 52px rows: 32px round avatar with status dot, name +
   vendor, "Running · task", context tokens on the right); footer 184px: Machines, Add machine,
   Settings. Below 160px it is a rail of tiles.
 - **Header** 52px: project chip (current space), session tabs (32px pills), +, a 244px search
@@ -44,7 +128,9 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   text is still in the file, Explain / Copy / Open in Changes), command blocks (status, exit code,
   duration, output), the plan, the live "working…" line read from the terminal screen
   (`hc read`), a Needs-input card (numbered choices pressed with `hc keys` when the screen shows
-  them) and the design's composer (`hc send` to send, `hc keys esc` to interrupt, `hc keys
+  them; a menu without numbers, like Claude Code's folder-trust prompt "❯ No, exit / Yes, I
+  trust this folder", is read from the lines lined up with the "❯" line's text and answered with
+  ↑/↓ then Enter; the agent's own prompt box never counts because it has no such neighbours) and the design's composer (`hc send` to send, `hc keys esc` to interrupt, `hc keys
   shift+tab` for the permission mode). Build picks its child by itself (`syncBuild` in
   `ctx.js`): the focused pane runs any agent → rich view (`live`); a shell or a dev server →
   the real terminal (`build`, which gets the keyboard). Claude Code and Codex are drawn as cards
@@ -78,8 +164,7 @@ files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `c
 `header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
 unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
 logs), `agents.js` (per-agent settings and the screen reader),
-`ai.js` (headless Claude). Art: `art/brandmark.svg` (flat, one color). Fonts: OFL TTFs in
-`fonts/`. Icons: Lucide (ISC) in `icons/`.
+`ai.js` (headless Claude). Art: `art/brandmark.svg` (flat, one color). Fonts: Geist and JetBrains Mono ship with Herdr. Icons: Lucide (ISC) in `icons/`.
 
 ## Watch out
 
@@ -118,6 +203,15 @@ logs), `agents.js` (per-agent settings and the screen reader),
   other agents get the paths. Remote agents: files go beside them with `hc put`.
 - AI explanations run `claude -p` through `sh -c 'exec claude "$@" </dev/null'`: with stdin
   left open it waits for input until killed. Code panels draw 200 lines a page ("Show more").
+- **Drafts survive reloads:** Herdr restarts every view of the mod when one of its files is
+  saved (the chat blinks). The composer keeps its text and attachments in
+  `localStorage("lens.draft")` (written from the change handler without touching the input,
+  and when files are added or removed) and puts them back in `init`. Code that sets the text
+  itself (`set_value`: clearing after Send, a pasted path, a picked command) saves the draft
+  too, since `set_value` doesn't fire `change`; otherwise a sent message came back on the next
+  reload. A quick-action fill
+  (`shared("lens.composerFill")`) applies only within 10 seconds of being picked, so a reload
+  never replaces the draft with an old one.
 - **Never change an InputState's text from its own `change` handler**, and clear it with
   `set_value("")`: `replace()` only swaps the selection, so `replace("")` on "/" changed nothing,
   fired `change` again, and looped forever (the 79 GB hang of 2026-11-28).
@@ -172,8 +266,8 @@ Top to bottom:
 - **GRAPH** (VS Code's Source Control Graph, `graph.js`): an "All / Current" chip (every branch,
   or HEAD and its upstream) and Fetch. A one-line legend (● pushed, ○ not pushed, amber ○ to pull).
   `git log --topo-order` 60 at a time with parents; rows 26px: lanes 12px wide, 1.5px lines,
-  rounded elbows (6px corner, two borders: GPUI has no canvas), accent (cobalt) lane first then champagne,
-  cyan, coral, purple, green, blue; the leftmost line keeps its lane and color through
+  rounded elbows (6px corner, two borders: GPUI has no canvas), lanes amber, teal, violet,
+  coral, green, blue, sand; the leftmost line keeps its lane and color through
   merges. Dots: filled = pushed, ring = not pushed, amber ring = not pulled, 10px = HEAD, 6px =
   merge. Then the subject (bold on HEAD), the author dim, and ref badges as pills: a local branch
   filled in its lane color with a branch icon (a check for HEAD's), a cloud icon added when its

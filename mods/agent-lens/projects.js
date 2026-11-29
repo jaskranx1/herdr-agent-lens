@@ -483,8 +483,8 @@ export class Projects {
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
-      .rounded(8)
-      .when(on, (el) => el.bg(c.w(0.06)).child(div().absolute().left(-8).top(8).bottom(8).w(2).rounded_r(2).bg(c.pink)))
+      .rounded(12)
+      .when(on, (el) => el.bg(c.selected))
       .when(!on, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(

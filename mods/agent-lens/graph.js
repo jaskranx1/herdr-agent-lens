@@ -13,7 +13,7 @@ const LINE = 1.5;
 const R = 6; // elbow corner radius
 
 /** Lane colors, cycled: the first line of work (where HEAD is) gets pink. */
-export const laneColors = (c) => [c.pink, c.champagne, c.cyan, c.coral, c.purple, c.success, c.info];
+export const laneColors = (c) => [c.primary, c.secondary, c.tertiary, c.coral, c.success, c.done, c.champagne];
 
 /**
  * Rows for commits in topological order (each { sha, parents }). A row says where its dot is

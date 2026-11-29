@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates } from "herdr";
-import { C, A, F, ic, art, kbd, dot, iconButton, segmented, stop, find, mac } from "./kit.js";
+import { C, A, F, ic, art, kbd, dot, iconButton, segmented, underlineTabs, stop, find, mac } from "./kit.js";
 import { mode, panelChild, showPanel, hidePanel } from "./ctx.js";
 
 export const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
@@ -106,13 +106,12 @@ const TITLES = { build: "Session", understand: "Learn", review: "Review", activi
 export function panelHead() {
   const c = C();
   const child = panelChild();
-  const title = child === "files" ? "Files" : child === "changes" ? "Git" : TITLES[mode()] ?? "Session";
-  return h_flex().size_full().bg(c.side).border_b(1).border_color(c.lineSoft).pl(16).pr(8).gap(10).items_center()
-    .child(div().flex_1().min_w(0).truncate().text_size(14).font_weight(500).text_color(c.fg).child(title))
-    .child(segmented(c, "lens-panel-tabs", [
-      { id: "intel", label: "Context" },
+  // Underline tabs like the design's Activity · Trace · Config; the first is named after the mode.
+  return h_flex().size_full().bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft).pl(20).pr(8).gap(10).items_end()
+    .child(div().flex_1().min_w(0).child(underlineTabs(c, "lens-panel-tabs", [
+      { id: "intel", label: TITLES[mode()] ?? "Session" },
       { id: "files", label: "Files" },
       { id: "changes", label: "Git" },
-    ], child, (id) => showPanel(id), { fill: false }))
-    .child(iconButton(c, "lens-panel-close", "panel-right-close", () => hidePanel(), { label: "Hide context panel" }));
+    ], child, (id) => showPanel(id), { height: 48, gap: 24 })))
+    .child(div().h_full().flex().items_center().child(iconButton(c, "lens-panel-close", "x", () => hidePanel(), { label: "Hide context panel" })));
 }

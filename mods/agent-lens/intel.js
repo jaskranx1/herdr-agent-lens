@@ -4,8 +4,8 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { shared, setShared, run, machines, openOverlay, checking } from "herdr";
-import { C, A, F, ic, dot, badge, aiBadge, verifiedBadge, button, iconButton, segmented, sectionTitle, emptyState, meter, dlRow, plusMinus, skeleton, statusOf, agentTile, spinner, fmtK, ago, clock, splitPath, card, VENDOR, codeSample } from "./kit.js";
+import { shared, setShared, run, machines, openOverlay, checking, layout, settings } from "herdr";
+import { C, A, F, ic, dot, badge, aiBadge, verifiedBadge, button, iconButton, segmented, sectionTitle, emptyState, meter, dlRow, plusMinus, skeleton, statusOf, agentTile, spinner, fmtK, ago, clock, splitPath, card, VENDOR, codeSample, agentGlyph, statusChip, statTile, lifted, statRow, find, agentTone, art, vGradient } from "./kit.js";
 import { mode, setMode, activeContext, level, panelOpen, panelChild } from "./ctx.js";
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
 import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf } from "./store.js";
@@ -48,13 +48,18 @@ export class Intel {
     if ((!panelOpen() || panelChild() !== "intel") && !checking()) return div().size_full().bg(c.side);
     this.drawnStamp = sessionStamp();
     const m = mode();
-    const body = m === "understand" ? this.learn(c) : m === "review" ? this.review(c, cx) : m === "activity" ? this.details(c) : this.sessionPanel(c);
+    // Session fits the panel's height with no scrollbar (Recent activity shows only the rows
+    // that fit); the other modes scroll.
+    if (m !== "understand" && m !== "review" && m !== "activity") {
+      return v_flex().id("lens-intel").size_full().bg(c.side).overflow_hidden().child(this.sessionPanel(c, cx));
+    }
+    const body = m === "understand" ? this.learn(c) : m === "review" ? this.review(c, cx) : this.details(c);
     return v_flex().id("lens-intel").size_full().bg(c.side).overflow_y_scrollbar().child(body);
   }
 
   // ── Session ────────────────────────────────────────────────────────────────
 
-  sessionPanel(c) {
+  sessionPanel(c, cx) {
     const ctx = activeContext();
     const a = ctx.agent;
     if (!a) {
@@ -70,53 +75,120 @@ export class Intel {
     const started = d?.started ? new Date(d.started) : null;
     const since = ctx.tab?.working_since;
     const vendor = VENDOR[a.program?.key];
-    const head = card(c, [
-      h_flex().gap(12).items_center()
-        .child(agentTile(c, a.program, 36))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(15).font_weight(500).text_color(c.fg).child(a.program?.name ?? "Agent"))
-          .child(div().text_size(12).text_color(c.fg3).child(`${vendor ? `${vendor} · ` : ""}CLI agent`)))
-        .child(badge(c, st.color, [dot(st.color, st.pulse), st.label])),
-      v_flex().mt(16).gap(8)
-        .child(dlRow(c, "Model", div().font_family(F.mono).text_size(12).child(d?.model ?? "Not reported")))
-        .child(dlRow(c, "Machine", [dot(!m || m.layout === "ready" ? c.success : c.error), machine ?? "This computer"]))
-        .when(Boolean(ctx.branch), (e) => e.child(dlRow(c, "Branch", div().min_w(0).truncate().font_family(F.mono).text_size(12).child(ctx.branch))))
-        .child(dlRow(c, "Started", started ? [started.toTimeString().slice(0, 5), div().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(`${ago(Date.now() - started)} ago`)] : "Not reported"))
-        .when(a.status === "working" && Boolean(since), (e) => e.child(dlRow(c, "Working for", div().font_family(F.mono).text_size(12).child(ago(Date.now() - since))))),
-    ]);
+    // Who and how it's doing, at a glance.
     const why = !d ? REASONS[S.reason] : null;
-    const ctxSec = v_flex()
-      .child(sectionTitle(c, "Context window", d?.context != null ? verifiedBadge(c, "From session log") : null))
-      .child(d?.context != null
-        ? v_flex()
-          .child(h_flex().mt(6).gap(6).items_baseline()
-            .child(div().text_size(24).font_weight(500).text_color(c.fg).child(fmtK(d.context)))
-            .child(div().text_size(12).text_color(c.fg3).child("tokens in context")))
-          .when(Boolean(d.contextWindow), (e) => e.child(div().mt(8).child(meter(c, (d.context / d.contextWindow) * 100, d.context / d.contextWindow > 0.8 ? c.warning : c.cyan)))
-            .child(div().mt(6).text_size(11.5).text_color(c.fg3).child(`${Math.round((d.context / d.contextWindow) * 100)}% of ${fmtK(d.contextWindow)}`)))
-          .when(!d.contextWindow, (e) => e.child(div().mt(6).text_size(11.5).line_height(1.45).text_color(c.fg3).child(`${a.program?.name ?? "This agent"} doesn't record its window size in its log, so no percentage is shown.`)))
-          .when(Boolean(d.lastResponse), (e) => e.child(h_flex().mt(12).pt(10).border_t(1).border_color(c.lineSoft).justify_between().text_size(12)
-            .child(h_flex().gap(6).items_center().text_color(c.fg3).child(ic("corner-down-left", 12)).child("Last response"))
-            .child(div().font_family(F.mono).text_size(11.5).text_color(c.fg2).child(`${fmtK(d.lastResponse.output)} out · ${ago(Date.now() - new Date(d.lastResponse.at))} ago`))))
-        : div().mt(6).text_size(13).line_height(1.5).text_color(c.fg3).child(why ? why[1] : "Reading the session…"));
-    const plan = d?.plan;
-    const task = v_flex()
-      .child(sectionTitle(c, "Current task"))
-      .child(div().mt(4).text_size(13).line_height(1.55).text_color(c.fg).child(d?.title ?? (d?.lastPrompt ? d.lastPrompt.slice(0, 240) : why ? "Not reported by this agent" : "—")))
-      .when(Array.isArray(plan) && plan.length > 0, (e) => e.child(v_flex().mt(12).gap(8).children(plan.map((p, i) => h_flex().gap(10).items_start().text_size(13).line_height(1.45)
-        .child(h_flex().mt(1).w(14).flex_none().justify_center().child(p.status === "completed" ? ic("circle-check", 14, c.success) : p.status === "in_progress" ? spinner(c) : ic("circle", 14, A(c.fg3, 0.6))))
-        .child(div().text_color(p.status === "completed" ? c.fg2 : p.status === "in_progress" ? c.fg : c.fg3).child(p.status === "in_progress" ? p.activeForm ?? p.content : p.content))))));
-    const recent = (d?.events ?? []).filter((e) => e.kind !== "prompt").slice(-4).reverse();
-    const act = v_flex()
+    const name = a.program?.name ?? "This agent";
+    const pct = d?.context != null && d.contextWindow ? Math.round((d.context / d.contextWindow) * 100) : null;
+    // The main card: the one bright thing in the panel. A solid near-white card with dark ink: who
+    // the agent is, its live context as the big figure, its model as a dark pill.
+    const ink = c.solidFg;
+    const soft = A(ink, 0.62);
+    const pill = (children) => h_flex().h(26).px(10).gap(8).flex_none().items_center().rounded_full().bg(ink).text_size(12).text_color(c.solid).children([].concat(children));
+    // White to warm off-white (bands behind the content: GPUI paints no gradients on elements),
+    // with the deepest shadow, so it sits highest in the panel.
+    // The frame has no padding, so the gradient fills it edge to edge; the content is padded inside.
+    // Sized so the whole Session panel fits one screen without scrolling.
+    const body = v_flex().p(16)
+      // Who: the logo and the name.
+      .child(h_flex().gap(10).items_center()
+        .child(div().size(36).flex_none().rounded_full().bg(ink).flex().items_center().justify_center().child(agentGlyph(c, a.program, 18)))
+        .child(v_flex().flex_1().min_w(0)
+          .child(div().min_w(0).truncate().text_size(16).font_weight(500).text_color(ink).child(a.program?.name ?? "Agent"))
+          .child(div().min_w(0).truncate().text_size(12).text_color(soft).child(`${vendor ? `${vendor} · ` : ""}CLI agent`))))
+      // The live figure, big.
+      .child(v_flex().mt(14)
+        // "Context ⓘ" on the left, the status pill on the right of the same line.
+        .child(h_flex().gap(4).items_center().text_size(12.5).text_color(soft)
+          .child("Context")
+          .when(d?.context != null && !d?.contextWindow, (e) => e.child(div().id("lens-ctx-i").tooltip(`Tokens in ${name}'s context right now. ${name} doesn't record its window size in its log, so no percentage is shown.`).child(ic("info", 12, soft))))
+          .child(div().flex_1())
+          .child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(A(ink, 0.07)).border(1).border_color(A(ink, 0.08))
+            .text_size(12).font_weight(500).text_color(ink).child(dot(st.color, st.pulse, 7)).child(st.label)))
+        // The figure and its unit share a baseline: GPUI doesn't align text baselines, so both sit
+        // on the bottom edge (line height 1) and the small unit is lifted by the big figure's
+        // deeper descent (about a fifth of the size difference).
+        .child(h_flex().mt(4).gap(8).items_end()
+          .child(div().text_size(34).line_height(1.0).font_weight(500).text_color(ink).child(d?.context != null ? fmtK(d.context) : "—"))
+          .child(div().mb(2).text_size(13).line_height(1.0).text_color(soft).child(pct != null ? `${pct}% of ${fmtK(d.contextWindow)}` : d?.context != null ? "tokens" : why ? "not reported" : "reading…")))
+        .when(pct != null, (e) => e.child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
+          .child(div().h(4).rounded_full().bg(ink).w(`${Math.min(100, pct)}%`)))))
+      // What it runs on: the model, as a dark pill.
+      .child(h_flex().mt(12).items_center()
+        .child(div().id("lens-model-pill").tooltip("Model").child(pill([div().text_color(A(c.solid, 0.6)).child("Model"), div().font_family(F.mono).child(d?.model ?? "Not reported")]))));
+    // 28px corners, set in a thin off-white bezel (a 4px translucent ring with a faint edge).
+    const head = div().p(4).rounded(32).bg(A(c.solid, 0.12)).border(1).border_color(A(c.solid, 0.22)).shadow_2xl()
+      .child(div().relative().rounded(28).bg("#f3f0ea")
+        .child(vGradient("#ffffff", "#e8e3d9", { steps: 28, radius: 28 }))
+        .child(body));
+    // The secondary card: a raised dark tray (24px corners) with the two figures in inset tiles
+    // (16px: 24 less the 8px padding), a live dot while the agent works, then quiet facts.
+    const tile = (label, value, unit, sub, { info = null, live = false } = {}) => v_flex().flex_1().min_w(0).p(12).rounded(16)
+      .bg(c.surface).border(1).border_color(c.w(0.05))
+      .child(h_flex().gap(6).items_center().text_size(12).text_color(c.fg3)
+        .when(live, (e) => e.child(dot(c.working, true, 6)))
+        .child(div().truncate().child(label))
+        .when(Boolean(info), (e) => e.child(div().id(`lens-sf-${label}`).flex_none().tooltip(info).child(ic("info", 12, A(c.fg3, 0.8))))))
+      .child(h_flex().mt(8).gap(4).items_end()
+        .child(div().flex_none().text_size(22).line_height(1.0).font_weight(500).text_color(c.fg).child(value))
+        .when(Boolean(unit), (e) => e.child(div().mb(1).min_w(0).truncate().text_size(12).line_height(1.0).text_color(c.fg3).child(unit))))
+      .when(Boolean(sub), (e) => e.child(div().mt(6).truncate().text_size(11.5).text_color(c.fg3).child(sub)));
+    const fact = (icon, label, value) => h_flex().h(30).px(8).gap(10).items_center()
+      .child(ic(icon, 15, c.fg3))
+      .child(div().flex_none().text_size(13).text_color(c.fg3).child(label))
+      .child(h_flex().flex_1().min_w(0).justify_end().gap(6).items_center().text_size(13).text_color(c.fg2).children([].concat(value)));
+    const working = a.status === "working" && since;
+    // Always side by side (stacking them made the panel scroll); the figures are sized to fit a
+    // 280px panel.
+    const sessionCard = v_flex().mt(8).p(6).rounded(22).bg(c.raised).border(1).border_color(c.w(0.07))
+      .child(h_flex().gap(6)
+        .child(tile(working ? "Working for" : "Session", working ? ago(Date.now() - since) : started ? ago(Date.now() - started) : "—", null,
+          working ? "this turn" : started ? `since ${started.toTimeString().slice(0, 5)}` : null, { live: Boolean(working) }))
+        .child(tile("Last reply", d?.lastResponse ? fmtK(d.lastResponse.output) : "—", d?.lastResponse ? "tokens" : null,
+          d?.lastResponse ? `${ago(Date.now() - new Date(d.lastResponse.at))} ago` : null, { info: d?.lastResponse ? `Tokens ${name} wrote in its last reply.` : null })))
+      .child(v_flex().pt(2)
+        .child(fact("history", "Started", started ? [started.toTimeString().slice(0, 5), div().text_color(c.fg3).child(`· ${ago(Date.now() - started)} ago`)] : "Not reported"))
+        .when(Boolean(ctx.branch), (e) => e.child(fact("git-branch", "Branch", div().min_w(0).truncate().font_family(F.mono).text_size(12.5).child(ctx.branch)))));
+    // Where the numbers come from, quietly, beside the title (its own line made the panel taller).
+    const source = d?.context != null
+      ? h_flex().id("lens-src").gap(6).items_center().text_size(11.5).text_color(c.fg3).tooltip(`Read from ${name}'s session log`)
+        .child(dot(c.success, false, 5)).child("From session log")
+      : null;
+    const ctxSec = v_flex().flex_none()
+      .child(sectionTitle(c, "This session", source))
+      .when(!d, (e) => e.child(div().mt(4).text_size(13).line_height(1.5).text_color(c.fg3).child(why ? why[1] : "Reading the session…")))
+      .child(sessionCard);
+    // The task in at most three lines, and the plan around the step in progress (four steps),
+    // so the panel never needs a scrollbar.
+    const plan = Array.isArray(d?.plan) ? d.plan : [];
+    const open = plan.findIndex((p) => p.status !== "completed");
+    const now = open < 0 ? plan.length - 1 : open; // all done: the last steps
+    const from = Math.max(0, Math.min(now - 1, plan.length - 4));
+    const steps = plan.slice(from, from + 4);
+    const taskText = d?.title ?? (d?.lastPrompt ? d.lastPrompt : why ? "Not reported by this agent" : "—");
+    const task = v_flex().flex_none()
+      .child(sectionTitle(c, "Current task", plan.length ? div().text_size(11.5).font_family(F.mono).text_color(c.fg3).child(`${plan.filter((p) => p.status === "completed").length}/${plan.length}`) : null))
+      .child(div().mt(2).max_h(60).overflow_hidden().text_size(13).line_height(1.5).text_color(c.fg).child(taskText.length > 150 ? taskText.slice(0, 150).trimEnd() + "…" : taskText))
+      .when(steps.length > 0, (e) => e.child(v_flex().mt(8).gap(6).children(steps.map((p) => h_flex().gap(10).items_center().text_size(12.5).line_height(1.4)
+        .child(h_flex().w(14).flex_none().justify_center().child(p.status === "completed" ? ic("circle-check", 14, c.success) : p.status === "in_progress" ? spinner(c) : ic("circle", 14, A(c.fg3, 0.6))))
+        .child(div().flex_1().min_w(0).truncate().text_color(p.status === "completed" ? c.fg2 : p.status === "in_progress" ? c.fg : c.fg3).child(p.status === "in_progress" ? p.activeForm ?? p.content : p.content))))));
+    // As many recent steps as the space left fits (measured: this section takes what remains).
+    const ROW = 32;
+    const fit = this.actRows ?? 4;
+    const recent = fit > 0 ? (d?.events ?? []).filter((e) => e.kind !== "prompt").slice(-fit).reverse() : []; // slice(-0) would be all of them
+    const act = v_flex().id("lens-recent").flex_1().min_h(0).overflow_hidden()
+      .on_size_change((size, cx) => {
+        const n = Math.max(0, Math.floor((size.height / (settings()?.zoom || 1) - 30) / (ROW + 2)));
+        if (n !== this.actRows) { this.actRows = n; cx.notify(); }
+      })
       .child(sectionTitle(c, "Recent activity", button(c, "lens-all-activity", "ghost", ["View all", ic("arrow-right", 12)], () => setMode("activity"))))
-      .child(v_flex().mt(6).gap(2)
-        .when(!recent.length, (e) => e.child(div().text_size(13).text_color(c.fg3).child(why ? "Not reported by this agent." : "Nothing yet.")))
-        .children(recent.map((e) => h_flex().id(`ra-${e.id}`).gap(10).items_center().px(6).py(6).rounded(8).cursor_pointer().hover((s) => s.bg(c.w(0.03)))
+      .child(v_flex().mt(4).gap(2)
+        .when(!recent.length && fit > 0, (e) => e.child(div().text_size(13).text_color(c.fg3).child(why ? "Not reported by this agent." : "Nothing yet.")))
+        .children(recent.map((e) => h_flex().id(`ra-${e.id}`).h(ROW).flex_none().gap(10).items_center().px(6).rounded(8).cursor_pointer().hover((s) => s.bg(c.w(0.03)))
           .on_click(() => { setShared("lens.event", e.id); setMode("activity"); })
           .child(eventIcon(c, e, 22))
           .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(c.fg2).child(e.title))
           .child(div().flex_none().font_family(F.mono).text_size(11).text_color(c.fg3).child(clock(e.time).slice(0, 5))))));
-    return v_flex().gap(24).p(16).child(head).child(ctxSec).child(task).child(act);
+    return v_flex().size_full().gap(18).p(14).child(div().flex_none().child(head)).child(ctxSec).child(task).child(act);
   }
 
   // ── Learn ──────────────────────────────────────────────────────────────────
@@ -145,7 +217,7 @@ export class Intel {
         .child(h_flex().gap(8).items_center().child(ic("graduation-cap", 14, c.fg3)).child(div().text_size(12).font_weight(500).text_color(c.fg2).child("Learning checkpoint")).child(div().text_size(11.5).text_color(c.fg3).child("optional")))
         .child(div().mt(6).text_size(16).font_weight(500).text_color(c.fg).child("What did we just build?"))
         .child(h_flex().mt(10).justify_between().text_size(11.5).text_color(c.fg3).child("Concepts understood").child(div().font_family(F.mono).text_color(c.fg2).child(`${n}/${list.length}`)))
-        .child(div().mt(6).child(meter(c, (n / list.length) * 100, c.pink)))
+        .child(div().mt(6).child(meter(c, (n / list.length) * 100, c.tertiary)))
         .child(h_flex().mt(10).child(aiBadge(c, "Concepts are AI-generated"))))
       .children(list.map((k, i) => {
         const open = openOne === k.name;
