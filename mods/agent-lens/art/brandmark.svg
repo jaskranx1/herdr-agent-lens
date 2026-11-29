@@ -1,22 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
   <defs>
-    <linearGradient id="bm-sun" x1="0" y1="10" x2="0" y2="19" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#E5C7A5"/><stop offset="0.5" stop-color="#FF9078"/><stop offset="1" stop-color="#F477AA"/>
-    </linearGradient>
-    <linearGradient id="bm-bg" x1="0" y1="0" x2="0" y2="32" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#2A2538"/><stop offset="1" stop-color="#1A1726"/>
-    </linearGradient>
-    <clipPath id="bm-clip"><rect width="32" height="19"/></clipPath>
+    <clipPath id="bm-clip"><rect width="32" height="20"/></clipPath>
     <mask id="bm-stripes">
       <rect width="32" height="32" fill="#fff"/>
-      <rect y="13.4" width="32" height="1" fill="#000"/>
-      <rect y="15.5" width="32" height="1.2" fill="#000"/>
-      <rect y="17.5" width="32" height="1.5" fill="#000"/>
+      <rect y="14" width="32" height="1" fill="#000"/>
+      <rect y="16.5" width="32" height="1.25" fill="#000"/>
     </mask>
   </defs>
-  <rect x="0.5" y="0.5" width="31" height="31" rx="8.5" fill="url(#bm-bg)" stroke="#ffffff" stroke-opacity="0.08"/>
-  <circle cx="16" cy="19" r="9" fill="url(#bm-sun)" clip-path="url(#bm-clip)" mask="url(#bm-stripes)"/>
-  <path d="M7 21.5H25" stroke="#A58BD8" stroke-opacity="0.75" stroke-linecap="round"/>
-  <path d="M11 24.5H21" stroke="#75C9D2" stroke-opacity="0.45" stroke-linecap="round"/>
-  <path d="M14 27H18" stroke="#F477AA" stroke-opacity="0.35" stroke-linecap="round"/>
+  <rect x="0.5" y="0.5" width="31" height="31" rx="8" fill="#1c1c1e" stroke="#ffffff" stroke-opacity="0.08"/>
+  <circle cx="16" cy="20" r="8" fill="#6E9BFF" clip-path="url(#bm-clip)" mask="url(#bm-stripes)"/>
+  <path d="M8 23H24" stroke="#ededed" stroke-opacity="0.35" stroke-linecap="round"/>
 </svg>

@@ -3,11 +3,11 @@
 
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { props, checking, shared, window, nextCommand, notify } from "herdr";
+import { props, checking, shared, setShared, window, nextCommand, notify } from "herdr";
 import { C } from "./kit.js";
 import { brand, footer, panelHead } from "./chrome.js";
 import { modebar } from "./modebar.js";
-import { syncBuild, watchRaw } from "./ctx.js";
+import { syncBuild, watchRaw, showPanel } from "./ctx.js";
 import { Projects } from "./projects.js";
 import { Crew } from "./crew.js";
 import { Header } from "./header.js";
@@ -47,6 +47,9 @@ export default class AgentLens extends View {
       cx.spawn(async () => {
         for (;;) {
           const c = await nextCommand();
+          // "Git: …" palette commands: show the Git panel and let it run the command.
+          const g = /^git-([a-z-]+)$/.exec(c)?.[1];
+          if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); continue; }
           const m = /^lite-(auto|on|off)$/.exec(c)?.[1];
           if (!m) continue;
           setLite(m);

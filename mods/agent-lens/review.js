@@ -60,7 +60,7 @@ export class Review {
     return v_flex().w_full().p(6).bg(c.float)
       .children(Object.entries(REVIEW).map(([k, r]) => {
         const tone = k === "reviewed" ? c.success : k === "question" ? c.cyan : k === "attention" ? c.warning : c.fg3;
-        return h_flex().id(`rv-${k}`).h(32).px(8).gap(10).rounded(7).items_center().text_size(13).font_weight(500).text_color(c.fg2).cursor_pointer()
+        return h_flex().id(`rv-${k}`).h(32).px(8).gap(10).rounded(8).items_center().text_size(13).font_weight(500).text_color(c.fg2).cursor_pointer()
           .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
           .on_click(() => { setReview(root, path, k); closeOverlay(overlay); })
           .child(ic(r.icon, 14, tone)).child(div().flex_1().child(r.label))
@@ -108,10 +108,10 @@ export class Review {
       .child(stat(c, "Modified", String(d.totals.modified)))
       .child(stat(c, "Deleted", String(d.totals.deleted)))
       .when(d.totals.renamed > 0, (e) => e.child(stat(c, "Renamed", String(d.totals.renamed))))
-      .child(v_flex().gap(4).child(div().text_size(11).font_weight(700).text_color(c.fg3).child("Source")).child(verifiedBadge(c, d.branch ? `git · ${d.branch}` : "git")))
+      .child(v_flex().gap(4).child(div().text_size(11).font_weight(600).text_color(c.fg3).child("Source")).child(verifiedBadge(c, d.branch ? `git · ${d.branch}` : "git")))
       .child(h_flex().ml_auto().gap(16).items_center()
         .child(v_flex().w(104)
-          .child(h_flex().justify_between().items_baseline().text_size(11).font_weight(700).text_color(c.fg3)
+          .child(h_flex().justify_between().items_baseline().text_size(11).font_weight(600).text_color(c.fg3)
             .child("Reviewed").child(div().font_family(F.mono).text_size(12).font_weight(400).text_color(c.fg).child(`${reviewed}/${d.files.length}`)))
           .child(div().mt(6).child(meter(c, (reviewed / d.files.length) * 100, c.success))))
         .child(segmented(c, "lens-diff-view", [{ id: "split", label: "Split" }, { id: "unified", label: "Unified" }], split ? "split" : "unified", (id) => setShared("lens.diffView", id), { fill: false })));
@@ -123,8 +123,8 @@ export class Review {
       for (const n of nodes) {
         if (!n.file) {
           const open = !this.closed.has(n.path);
-          items.push(h_flex().id(`dir-${n.path}`).h(28).flex_none().pl(8 + depth * 14).pr(8).gap(6).rounded(7).items_center()
-            .text_size(12.5).text_color(c.fg3).cursor_pointer().hover((s) => s.bg(c.w(0.03)).text_color(c.fg2))
+          items.push(h_flex().id(`dir-${n.path}`).h(28).flex_none().pl(8 + depth * 14).pr(8).gap(6).rounded(8).items_center()
+            .text_size(13).text_color(c.fg3).cursor_pointer().hover((s) => s.bg(c.w(0.03)).text_color(c.fg2))
             .on_click((_e, cx) => { open ? this.closed.add(n.path) : this.closed.delete(n.path); cx.notify(); })
             .child(ic(open ? "chevron-down" : "chevron-right", 12)).child(ic(open ? "folder-open" : "folder", 13))
             .child(div().min_w(0).truncate().child(n.name)));
@@ -133,20 +133,20 @@ export class Review {
         }
         const f = n.file, st = FILE_STATUS[f.status], rv = reviewOf(d.root, f.path), on = f.path === sel.path;
         const rvTone = rv === "reviewed" ? c.success : rv === "question" ? c.cyan : rv === "attention" ? c.warning : A(c.fg3, 0.4);
-        items.push(h_flex().id(`file-${f.path}`).h(28).flex_none().pl(8 + depth * 14 + 18).pr(8).gap(8).rounded(7).items_center()
-          .text_size(12.5).cursor_pointer()
+        items.push(h_flex().id(`file-${f.path}`).h(28).flex_none().pl(8 + depth * 14 + 18).pr(8).gap(8).rounded(8).items_center()
+          .text_size(13).cursor_pointer()
           .when(on, (e) => e.bg(c.w(0.06)).text_color(c.fg))
           .when(!on, (e) => e.text_color(c.fg2).hover((s) => s.bg(c.w(0.03)).text_color(c.fg)))
           .tooltip(f.oldPath ? `Renamed from ${f.oldPath}` : f.path)
           .on_click(() => selectFile(d.root, f.path))
           .child(div().flex_1().min_w(0).truncate().font_weight(500).when(f.status === "deleted", (e) => e.line_through().text_color(c.fg3)).child(n.name))
           .child(ic(REVIEW[rv].icon, 13, rvTone))
-          .child(div().w(12).text_center().font_family(F.mono).text_size(11).font_weight(700).text_color(toneOf(c, st.tone)).child(st.letter)));
+          .child(div().w(12).text_center().font_family(F.mono).text_size(11).font_weight(600).text_color(toneOf(c, st.tone)).child(st.letter)));
       }
     };
     walk(tree(d.files), 0);
     return v_flex().id("lens-tree").w(220).flex_none().h_full().min_h(0).px(8).py(12).border_r(1).border_color(c.lineSoft).overflow_y_scrollbar()
-      .child(div().mb(6).px(8).text_size(11.5).font_weight(700).text_color(c.fg3).child("Changed files"))
+      .child(div().mb(6).px(8).text_size(11.5).font_weight(600).text_color(c.fg3).child("Changed files"))
       .children(items);
   }
 
@@ -159,9 +159,9 @@ export class Review {
     const entry = diffOf(cx, f);
     const header = h_flex().h(48).flex_none().px(20).gap(10).items_center().border_b(1).border_color(c.lineSoft).bg(c.bg)
       .child(badge(c, toneOf(c, st.tone), st.label))
-      .child(h_flex().min_w(0).font_family(F.mono).text_size(12.5)
+      .child(h_flex().min_w(0).font_family(F.mono).text_size(13)
         .when(Boolean(dir), (e) => e.child(div().min_w(0).truncate().text_color(c.fg3).child(`${dir}/`)))
-        .child(div().flex_none().font_weight(600).text_color(c.fg).child(name)))
+        .child(div().flex_none().font_weight(500).text_color(c.fg).child(name)))
       .when(Boolean(f.oldPath), (e) => e.child(div().flex_none().text_size(11.5).text_color(c.fg3).child(`from ${splitPath(f.oldPath).name}`)))
       .child(plusMinus(c, f.add, f.del, 12))
       .child(h_flex().ml_auto().gap(8).items_center()
@@ -173,9 +173,9 @@ export class Review {
 
     let body;
     if (!entry || entry.loading) body = v_flex().p(20).child(skeleton(c, 4));
-    else if (entry.error) body = div().p(20).text_size(12.5).text_color(c.error).child(entry.error);
-    else if (entry.diff.binary || (!entry.diff.hunks.length && f.binary)) body = div().p(20).text_size(12.5).text_color(c.fg3).child("Binary file: no text diff to show.");
-    else if (!entry.diff.hunks.length) body = div().p(20).text_size(12.5).text_color(c.fg3).child(f.status === "renamed" ? "Renamed without content changes." : "No text changes (mode or whitespace only).");
+    else if (entry.error) body = div().p(20).text_size(13).text_color(c.error).child(entry.error);
+    else if (entry.diff.binary || (!entry.diff.hunks.length && f.binary)) body = div().p(20).text_size(13).text_color(c.fg3).child("Binary file: no text diff to show.");
+    else if (!entry.diff.hunks.length) body = div().p(20).text_size(13).text_color(c.fg3).child(f.status === "renamed" ? "Renamed without content changes." : "No text changes (mode or whitespace only).");
     else {
       const pageSize = this.pages?.[f.path] ?? ROWS_SHOWN;
       let budget = pageSize;
@@ -203,13 +203,13 @@ export class Review {
     const note = ai.answer(key);
     const text = h.lines.map((l) => l.sign + l.code).join("\n").slice(0, 12000);
     const noteRow = note
-      ? h_flex().gap(10).items_start().px(14).py(10).border_b(1).border_color(c.lineSoft).bg(A(c.champagne, 0.035))
-        .child(ic("lightbulb", 13, c.champagne).mt(3))
-        .child(div().flex_1().text_size(12.5).line_height(1.5).text_color(note.status === "error" ? c.error : c.fg2)
+      ? h_flex().gap(10).items_start().px(14).py(10).border_b(1).border_color(c.lineSoft).bg(c.w(0.05))
+        .child(ic("lightbulb", 14, c.fg3).mt(3))
+        .child(div().flex_1().text_size(13).line_height(1.5).text_color(note.status === "error" ? c.error : c.fg2)
           .child(note.status === "loading" ? "Reading this hunk…" : note.text))
         .child(note.status === "done" ? aiBadge(c, "AI note") : note.status === "error" ? button(c, `retry-${i}`, "ghost", "Retry", (_e, cx) => { ai.forget(key); ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx); }) : div())
-      : h_flex().id(`explain-hunk-${i}`).gap(8).items_center().px(14).py(7).border_b(1).border_color(c.lineSoft).text_size(12).font_weight(600)
-        .text_color(A(c.champagne, 0.9)).cursor_pointer().hover((s) => s.bg(A(c.champagne, 0.05)).text_color(c.champagne))
+      : h_flex().id(`explain-hunk-${i}`).gap(8).items_center().px(14).py(7).border_b(1).border_color(c.lineSoft).text_size(12).font_weight(500)
+        .text_color(c.fg2).cursor_pointer().hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
         .on_click((_e, cx) => ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx))
         .child(ic("lightbulb", 12)).child("Explain this hunk").child(div().text_color(c.fg3).font_weight(400).child("· runs Claude on demand"));
     const head = h_flex().gap(12).px(14).py(8).border_b(1).border_color(c.lineSoft).bg(c.w(0.015)).font_family(F.mono).text_size(11.5).text_color(c.fg3)
@@ -228,7 +228,7 @@ export class Review {
           .child(div().min_w(0).overflow_hidden().child(highlight(c, row.code, removed)));
       };
       rows = v_flex().py(4).font_family(F.mono).text_size(11.5).line_height(1.75)
-        .child(h_flex().pb(4).border_b(1).border_color(c.lineSoft).font_family(F.sans).text_size(11).font_weight(700).text_color(c.fg3)
+        .child(h_flex().pb(4).border_b(1).border_color(c.lineSoft).font_family(F.sans).text_size(11).font_weight(600).text_color(c.fg3)
           .child(div().flex_1().pl(12).child("Before")).child(div().flex_1().pl(12).border_l(1).border_color(c.lineSoft).child("After")))
         .children(splitRows(lines).map((r) => h_flex().w_full().child(cell(r.left, "old", false)).child(cell(r.right, "new", true))));
     } else {

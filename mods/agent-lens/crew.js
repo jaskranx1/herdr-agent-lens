@@ -173,19 +173,20 @@ export class Crew {
     const on = sortOf().id;
     return v_flex()
       .w_full()
-      .p(5)
+      .p(4)
       .bg(t.popover)
-      .text_size(12.8)
-      .child(div().px(8).pt(4).pb(6).text_size(11).text_color(t.dim).child("Sort agents"))
+      .text_size(13)
+      .child(div().px(8).pt(4).pb(4).text_size(12).text_color(t.dim).child("Sort agents"))
       .children(SORTS.map((s) => h_flex()
         .id(`sort-${s.id}`)
-        .h(31)
+        .h(32)
         .px(8)
-        .gap(9)
-        .rounded(7)
+        .gap(8)
+        .rounded(8)
         .items_center()
         .text_color(t.foreground)
-        .hover((el) => el.bg(t.hover))
+        .hover((el) => el.bg(C().w(0.05)))
+        .active((el) => el.bg(C().w(0.08)))
         .on_click(() => {
           setShared("agents.sort", s.id);
           closeOverlay(props().overlay);
@@ -218,16 +219,16 @@ export class Crew {
     const on = k.address === shown;
     return h_flex()
       .id(`sub-${k.address}`)
-      .pl(39)
+      .pl(40)
       .pr(8)
       .rounded(8)
-      .h(26)
+      .h(28)
       .flex_none()
       .gap(0)
       .items_center()
-      .text_size(12.5)
+      .text_size(13)
       .when(on, (el) => el.bg(t.raised))
-      .hover((s) => s.bg(t.hover))
+      .hover((s) => s.bg(C().w(0.04)))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : this.peek(k.address)))
       .children(s.lines.map(l => div().self_start().mt(-4).w(9).h(17).mr(4).flex_none()
         .when(Boolean(l), el => el.border_l(1.5).border_color(t.input))
@@ -244,7 +245,7 @@ export class Crew {
       const ring = svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working);
       return lite() ? ring : ring.spin(900);
     }
-    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_bold().text_color(t.blocked).flex().items_center().justify_center().child("!");
+    if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_weight(600).text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
     if (a.status === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
@@ -342,15 +343,14 @@ export class Crew {
         const c = C(), st = statusOf(c, a.status);
         return h_flex().flex_none().justify_center().child(div()
           .id(`ag-${a.address}`)
+          .relative()
           .size(40)
-          .rounded(9)
+          .rounded(10)
           .flex()
           .items_center()
           .justify_center()
-          .border(1)
-          .border_color(a.focused ? c.w(0.06) : A(c.side, 0))
-          .when(a.focused, (el) => el.bg(c.surface))
-          .hover((s) => s.bg(c.w(0.035)))
+          .when(a.focused, (el) => el.bg(c.surface).border(1).border_color(c.w(0.06)))
+          .when(!a.focused, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
           .tooltip(`${i + 1}. ${a.program?.name ?? "Agent"} · ${st.label} · ${a.space_name}`)
           .on_click(() => run("pane.focus", { pane: a.pane }))
           .child(div().relative().child(agentTile(c, a.program, 24))
@@ -392,16 +392,17 @@ export class Crew {
           .child(dot(st.color, st.pulse)));
       return h_flex()
         .id(`ag-${a.address}`)
+        .relative()
         .px(8)
-        .py(7)
+        .h(48)
         .flex_none()
-        .rounded(9)
+        .rounded(10)
         .items_center()
-        .gap(10)
+        .gap(8)
         .border(1)
-        .border_color(a.focused ? c.w(0.05) : A(c.side, 0))
+        .border_color(a.focused ? c.w(0.06) : A(c.side, 0))
         .when(a.focused, (el) => el.bg(c.surface))
-        .when(!a.focused, (el) => el.hover((s) => s.bg(c.w(0.03))))
+        .when(!a.focused, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
         .cursor_pointer()
         .on_hover((on, cx) => {
           if (on) this.hovered = a.address;
@@ -412,9 +413,9 @@ export class Crew {
         .child(tile)
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().gap(6).items_baseline().min_w(0)
-            .child(div().flex_shrink(0).min_w(40).truncate().text_size(13).font_weight(600).text_color(a.focused ? c.fg : c.fg2).child(a.program?.name ?? label(a)))
+            .child(div().flex_shrink(0).min_w(40).truncate().text_size(13).font_weight(500).text_color(a.focused ? c.fg : c.fg2).child(a.program?.name ?? label(a)))
             .when(Boolean(vendor), (el) => el.child(div().min_w(0).truncate().text_size(11).text_color(c.fg3).child(vendor))))
-          .child(h_flex().mt(1).min_w(0).text_size(11.5).text_color(c.fg3)
+          .child(h_flex().mt(2).min_w(0).text_size(12).text_color(c.fg3)
             .child(div().flex_none().text_color(st.color).child(st.label))
             .when(Boolean(task), (el) => el.child(div().flex_none().text_color(A(c.fg3, 0.5)).child("\u00a0·\u00a0")).child(div().min_w(0).truncate().child(task)))))
         .when(subs.length > 0, el => el.child(fold(a, subs)))
@@ -473,21 +474,25 @@ export class Crew {
       .when(!collapsed, (el) =>
         el.child(
           h_flex()
-            .pl(20)
-            .pr(16)
-            .h(34)
-            .pt(8)
-            .pb(2)
+            .pl(16)
+            .pr(8)
+            .mt(16)
+            .h(32)
             .flex_none()
             .items_center()
             .justify_between()
-            .child(div().text_size(11.5).font_weight(700).text_color(t.dim).child("The Crew"))
+            .child(div().text_size(12).font_weight(500).text_color(t.dim).child("The crew"))
             .child(
               div()
                 .id("ag-sort")
-                .text_size(11)
+                .size(24)
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(6)
                 .text_color(t.dim)
-                .hover((s) => s.text_color(t.foreground))
+                .hover((s) => s.bg(C().w(0.05)).text_color(t.foreground))
+                .active((s) => s.bg(C().w(0.09)))
                 .on_click(() => openOverlay({ mod: "agent-lens", kind: "popup", width: 200, height: 140, props: { role: "crew", sortMenu: true } }))
                 .tooltip(`Sort agents: ${sort.label}`)
                 .child(svg(`mods/workspace-chrome/${sort.icon}.svg`).size(14)),
@@ -497,6 +502,6 @@ export class Crew {
       .when(list.length === 0 && !collapsed, (el) =>
         el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
       )
-      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 10).gap(1).overflow_y_scrollbar().mode("always").children(rows));
+      .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).gap(2).overflow_y_scrollbar().mode("always").children(rows));
   }
 }

@@ -7,7 +7,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { C, A, dot } from "./kit.js";
+import { C, A, F, dot } from "./kit.js";
 import { skipTick } from "./perf.js";
 import { READ } from "./git.js";
 
@@ -29,7 +29,7 @@ function place(s, ps) {
   const tabs = new Set((s.tabs ?? []).map((c) => c.id));
   return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
 }
-const rowHeight = ({ tree }) => (tree ? 28 : 30);
+const rowHeight = ({ tree }) => (tree ? 28 : 32);
 const RAIL_CELL = 32;
 // A space's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
@@ -414,7 +414,7 @@ export class Projects {
             .on_click((_e, cx) => { cx.stop_propagation(); run("space.new", { machine: m ?? "" }); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(8).items_center().rounded(8)
         .text_size(12).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => run("space.new", { machine: m ?? "" }))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
@@ -483,9 +483,9 @@ export class Projects {
       .h(rowHeight({ tree }))
       .flex_none()
       .justify_center()
-      .rounded(7)
-      .when(on, (el) => el.bg(A(c.pink, 0.08)).child(div().absolute().left(-10).top(7).h(16).w(2).rounded_r(2).bg(c.pink)))
-      .when(!on, (el) => el.hover((s) => s.bg(c.w(0.035))))
+      .rounded(8)
+      .when(on, (el) => el.bg(c.w(0.06)).child(div().absolute().left(-8).top(8).bottom(8).w(2).rounded_r(2).bg(c.pink)))
+      .when(!on, (el) => el.hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07))))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
@@ -518,12 +518,11 @@ export class Projects {
       .on_mouse_down("right", () => this.menu(w))
       .child(
         h_flex()
-          .gap(10)
+          .gap(8)
           .items_center()
           .text_size(13)
-          .font_weight(500)
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(on ? A(c.pink, 0.15) : c.raised).items_center().justify_center().text_size(10).font_bold().text_color(on ? c.pink : c.fg3).child(spaceAvatar(w.name))))
+          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(4).bg(on ? c.w(0.1) : c.raised).items_center().justify_center().font_family(F.mono).text_size(10).font_weight(500).text_color(on ? c.fg : c.fg3).child(spaceAvatar(w.name))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(on ? c.fg : c.fg2).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
           .when(live.active > 0 && !g, el => el.child(div().flex_none().text_size(11).text_color(c.fg3).child(`${live.active} active`)))
@@ -538,10 +537,10 @@ export class Projects {
       .relative()
       .w(RAIL_CELL)
       .h(26)
-      .rounded(6)
+      .rounded(8)
       .justify_center()
       .items_center()
-      .when(w.active, (el) => el.bg(A(t.accent, 0.08)))
+      .when(w.active, (el) => el.bg(t.raised))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
       .on_click(() => run("space.select", { id: w.id }))
       .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
@@ -580,12 +579,12 @@ export class Projects {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13)
-      .child(h_flex().h(30).flex_none().pl(20).pr(10).items_center().justify_between().text_size(11.5).font_weight(700).text_color(t.dim)
+      .child(h_flex().h(32).flex_none().pl(16).pr(8).items_center().justify_between().text_size(12).font_weight(500).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Projects"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
+        .child(div().id("space-new").size(24).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(C().w(0.05)).text_color(t.foreground)).active(s => s.bg(C().w(0.09))).tooltip("New project")
           .on_click(() => run("space.new")).child(svg("mods/workspace-chrome/plus.svg").size(14))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 10).pb(10).gap(1).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(8).gap(2).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; cx.notify(); })

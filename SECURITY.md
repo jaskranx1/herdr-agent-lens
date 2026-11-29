@@ -15,11 +15,16 @@ reproduce, and your Herdr and OS versions.
 - Shell snippets get every path and value as an argument (`"$1"`, `"$@"`), never by pasting
   it into the script text.
 - `git` reads run with repository-configured programs turned off (`core.fsmonitor=false`,
-  `--no-ext-diff`, `--no-textconv`, `--no-optional-locks`). Git writes (commit, push, pull,
-  branch) happen only on a click, one at a time, with every value passed as an argument, no
-  force-push, and `GIT_TERMINAL_PROMPT=0` so nothing waits on a hidden password prompt.
-- The Git panel refuses to commit, push or publish a home folder, and stops a commit that
-  would include files that look private (SSH keys, .env, credentials, shell history).
+  `--no-ext-diff`, `--no-textconv`, `--no-optional-locks`). Git writes happen only on a click,
+  one at a time, with every value passed as an argument (branch, tag, remote and stash names are
+  checked first and can't start with `-`), `GIT_TERMINAL_PROMPT=0` so nothing waits on a hidden
+  password prompt, and `GIT_EDITOR=true` so nothing waits on an editor. The only force-push is
+  **Push (Force)**, after a confirm, with `--force-with-lease`. Destructive actions (discard, force
+  delete, drop stash, delete on the remote, revert) ask first.
+- The Git panel refuses to commit, push, publish or `git init` a home folder, and stops a commit
+  or stage that would include files that look private (SSH keys, .env, credentials, shell
+  history). Clone accepts only https / ssh repository URLs or a GitHub owner/name, and never
+  clones over an existing folder.
 - Links open only `https://github.com/<owner>/<repo>/…` built from a validated remote URL.
 - `claude -p` runs only on click, read-only (`Read`, `Grep`, `Glob`), without MCP servers,
   project settings, hooks or a saved session; answers are labelled AI-generated.

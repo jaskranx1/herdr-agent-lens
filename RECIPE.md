@@ -4,24 +4,29 @@ A Herdr workspace for watching, understanding and reviewing what your AI coding 
 A sidebar with your Projects and The Crew (every agent and its status); session tabs; and a
 mode bar that switches the work area between a rich live view of the agent's session (Build),
 plain-language explanations of the current change (Understand), a diff reviewer (Changes) and
-the agent's timeline (Activity), with a context panel that follows the mode. Dusk-toned look,
-ported from the Figma Make design "Redesign Herdr Workspace" (sunset mark, line-art skyline).
-
-![Agent Lens](preview.png)
+the agent's timeline (Activity), with a context panel that follows the mode. ported from the Figma Make design "Redesign Herdr Workspace", then unslopped: graphite, one accent.
 
 ## What you see
 
-- **Theme** `themes/agent-lens.json`: canvas `#111019`, chrome `#151321`, surface `#1b1926`,
-  raised `#211e2b`, terminal `#100e17`, popover `#262231`, borders `#25222f` / `#302c3a`,
-  text `#f2eff5` / `#b4adbd` / `#827a8d`, accent pink `#f477aa`; ANSI carries coral `#ff9078`,
-  purple `#a58bd8`, cyan `#75c9d2`, champagne `#e5c7a5`; status: working cyan, blocked
-  `#e9b66f`, done `#72cda1`. Fonts: Manrope (UI), Space Grotesk (titles), JetBrains Mono.
-- **Sidebar** 240px: brand row 60px (mark 30px, "AGENT LENS" 13px Space Grotesk letter-spaced,
-  9px subtitle "SEE WHAT YOUR AGENTS DO", collapse button on hover); Projects (spaces: 30px rows, 18px letter tiles, pink
-  bar + 8% pink fill on the active one, "N active" and a status dot); The Crew (agents: 26px tile
-  with status dot, name + vendor, "Running · task", context tokens on the right); footer:
-  Machines, Add machine, Settings, skyline art. Below 160px it is a
-  rail of tiles.
+- **Theme** `themes/agent-lens.json` (unslopped 2026-11-29): graphite neutrals, sidebar/panel
+  `#0f0f10`, canvas `#141415`, surface `#19191b`, popover `#1f1f21`, raised `#232325`, terminal
+  `#111112`, borders `#232325` / `#2c2c2f`, text `#ededed` / `#a1a1a6` / `#85858b`. One accent,
+  cobalt `#6e9bff` (text on it `#0b1430`; `c.pink` in code is this accent), used only for the main action, the selection and focus. Cyan, purple, champagne
+  and coral live in ANSI and appear only in content (code highlighting, Git graph lanes, file
+  states), never in the chrome; status: working cyan, blocked `#e9b66f`, done `#4cc38a`. Fonts:
+  Manrope (UI, weights 400/500, 600 rare) and JetBrains Mono (figures, meta); `F.display` is an
+  alias of Manrope. Sentence case everywhere, no tracked caps, no glows.
+- **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
+  outline; no other marks.
+- **Radius:** keycaps and tags 4, controls and rows 8, segmented tracks 10, cards 12, big cards 16.
+- **States:** every control has hover (a 4–5% white step) and press (`.active`, a deeper step);
+  primary buttons darken on press. GPUI transitions only opacity and size, so colors switch
+  instantly.
+- **Sidebar** 240px: brand row 60px (flat cobalt sunset mark 28px, "Agent Lens" 15px, collapse button
+  on hover); Projects (32px rows, 18px mono letter tiles, accent bar + neutral fill on the active
+  one, "N active" and a status dot); The crew (48px rows: 26px tile with status dot, name +
+  vendor, "Running · task", context tokens on the right); footer 184px: Machines, Add machine,
+  Settings. Below 160px it is a rail of tiles.
 - **Header** 52px: project chip (current space), session tabs (32px pills), +, a 244px search
   box that opens the command palette, panel toggle.
 - **Mode bar** 48px: segmented Build / Understand / Changes / Activity; the shown agent, its
@@ -60,8 +65,9 @@ ported from the Figma Make design "Redesign Herdr Workspace" (sunset mark, line-
   "Ask about changes" and file explanations run `claude -p` only on click, read-only
   (`--tools Read,Grep,Glob`, hooks off, no session saved), labelled AI-generated.
 - Activity, Session and Details read the agent's Claude Code transcript
-  (`~/.claude/projects/<folder>/<session>.jsonl`, matched by the session title, else the newest
-  in the folder). Other agents show "Not reported by this agent".
+  (`~/.claude/projects/<folder>/<session>.jsonl`, found by the running session's ID: `hc get`
+  gives the terminal's foreground pid, `~/.claude/sessions/<pid>.json` its `sessionId`; if that
+  is unknown, matched by the session title only, never just the newest in the folder). Other agents show "Not reported by this agent".
 
 ## Built from
 
@@ -72,13 +78,13 @@ files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `c
 `header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
 unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
 logs), `agents.js` (per-agent settings and the screen reader),
-`ai.js` (headless Claude). Art: `art/*.svg` from the design's `icons.tsx`. Fonts: OFL TTFs in
+`ai.js` (headless Claude). Art: `art/brandmark.svg` (flat, one color). Fonts: OFL TTFs in
 `fonts/`. Icons: Lucide (ISC) in `icons/`.
 
 ## Watch out
 
-- GPUI has no CSS gradients on elements or letter spacing: glows are SVG images, tracking is
-  thin spaces.
+- GPUI has no CSS gradients on elements or letter spacing; the look uses neither (no glows, no
+  tracked caps).
 - Diffs over 3,000 lines are cut; 400 rows show until "Show all".
 - Claude Code doesn't record its context window size, so context is shown in tokens, not %.
 - Herdr can't restyle text inside a terminal; the rich view is a separate drawing of the same
@@ -137,15 +143,15 @@ Top to bottom:
   (`--ff-only`; `pull --rebase` when diverged, aborted and reported on conflict) and Push / Publish
   Branch icons. Under it the branch, like VS Code's status-bar item: branch icon, `main` (mono),
   `0↓ 1↑` or a green cloud-check (in sync) or grey cloud-upload (unpublished); tooltip "Last fetched
-  5m ago"; click opens Branches. A 2px pink line breathes while an action runs.
-- **Message box + main button** (28px, pink, 5px corners). The button is VS Code's action button:
+  5m ago"; click opens Branches. A 2px accent line breathes while an action runs.
+- **Message box + main button** (28px, accent, 5px corners). The button is VS Code's action button:
   "✓ Commit" with a ▾ half (menu: Commit, Commit & Push, Commit & Sync) while there are changes;
   "⟳ Sync Changes 1↓ 2↑" when clean and ahead/behind; "Publish Branch" (`push -u`) when the branch
   has no upstream; a disabled Commit otherwise. Enter in the box runs the button. Commit takes only
   the staged files when any are staged, else every change (`git add -A` first: VS Code's smart
   commit); a grey line says which. Sync = fetch, pull (`--ff-only`, or `--rebase --autostash` when
   both sides moved, aborted on conflict), push. Results show as a green/red note (Dismiss).
-- **Publish to GitHub** (only with no remote): pink-edged card. GitHub CLI signed in (`gh auth
+- **Publish to GitHub** (only with no remote): accent-edged card. GitHub CLI signed in (`gh auth
   status`, checked a minute at most, local repos): name box, Public / Private, Publish → `gh repo
   create <name> --public|--private --source . --remote origin --push`, warning that public means
   anyone can see it. Otherwise two steps: Open github.com/new (name and visibility filled), paste
@@ -163,8 +169,8 @@ Top to bottom:
 - **GRAPH** (VS Code's Source Control Graph, `graph.js`): an "All / Current" chip (every branch,
   or HEAD and its upstream) and Fetch. A one-line legend (● pushed, ○ not pushed, amber ○ to pull).
   `git log --topo-order` 60 at a time with parents; rows 26px: lanes 12px wide, 1.5px lines,
-  rounded elbows (6px corner, two borders: GPUI has no canvas), pink lane first then cyan,
-  purple, champagne, coral, green, blue; the leftmost line keeps its lane and color through
+  rounded elbows (6px corner, two borders: GPUI has no canvas), accent (cobalt) lane first then champagne,
+  cyan, coral, purple, green, blue; the leftmost line keeps its lane and color through
   merges. Dots: filled = pushed, ring = not pushed, amber ring = not pulled, 10px = HEAD, 6px =
   merge. Then the subject (bold on HEAD), the author dim, and ref badges as pills: a local branch
   filled in its lane color with a branch icon (a check for HEAD's), a cloud icon added when its
@@ -181,7 +187,34 @@ Top to bottom:
   "Create Pull Request for <branch>" (the compare page); link rows to Repository, Commits,
   Pull Requests, Actions, Issues (`open`/`xdg-open`, github.com URLs only). Without `gh`: an
   install line.
-- **Mode bar:** the branch chip shows ↑N (pink, not pushed), ↓N (amber, to pull), a green
+- **No repository** (VS Code's welcome view): "Initialize Repository" (`git init`, never in a home
+  folder or `/`) and "Clone Repository".
+- **Clone** (only on the no-repository screen of a new project, and "Git: Clone" in the palette): a quick pick of your GitHub repositories
+  (`gh repo list`), or a typed URL / owner/name; then the OS folder picker ("Select as Repository
+  Destination"; on a remote machine a typed absolute path). `gh repo clone` for GitHub when the CLI
+  is here (private repos use your login), `git clone` otherwise; refuses an existing folder. Then
+  "Open" (`space.new {name, folder}`) or "New tab" (`tab.new {folder}`).
+- **"…" More Actions** (title bar), VS Code's menu, floating (a `Popover`: outside click and Esc close it): Pull, Push, Checkout to…, Fetch, then
+  submenus Commit (Commit Staged / All, Undo Last Commit, the three Amends; refused once pushed),
+  Changes (Stage / Unstage / Discard All), Pull, Push (Sync, Pull (Rebase), Pull from…, Push to…,
+  Push (Force) = `--force-with-lease` after a confirm, Fetch (Prune), Fetch From…), Branch (Merge…,
+  Rebase Branch…, Create Branch / From…, Rename…, Delete…, Delete Remote Branch…, Publish), Remote
+  (Add / Remove), Stash (Stash, Include Untracked, Staged, Apply / Pop Latest, Apply / Pop / Drop
+  Stash…, Drop All), Tags (Create, Delete, Delete Remote, Push Tags), GitHub (Checkout Pull
+  Request…, Create Pull Request, Open on GitHub). Choices that need input use the panel's quick
+  pick, floating under the title bar (a `Popup`, so nothing moves) (filter box + list, ↑ ↓ Enter, Esc closes; `listOf()` in `gitsync.js` reads the list on
+  demand). Destructive ones ask first.
+- **MERGE CHANGES** (unmerged files) with Current / Incoming (`checkout --ours/--theirs` + add) and
+  Stage per file; a "Merge (Rebase, Cherry-pick, Revert) in progress" box with Continue (refused
+  while conflicts remain) and Abort. The state comes from the same process as the fetch time.
+- **STASHES** (closed at first): `git stash list`, Apply / Pop / Drop per row.
+- **Graph commit:** Checkout (Detached), Create Branch…, Create Tag…, Cherry Pick, Revert (asks),
+  Copy Commit ID, Open on GitHub. **Branch rows:** Merge into / Rebase onto the current branch,
+  Rename, Delete; remote rows: Delete on the remote (asks). A refused unmerged delete offers
+  "Force delete".
+- **GitHub:** open pull requests (`gh pr list`, once a minute while open) with Checkout.
+- Every action runs with `GIT_EDITOR=true` so nothing waits for an editor.
+- **Mode bar:** the branch chip shows ↑N (accent, not pushed), ↓N (amber, to pull), a green
   cloud-check when pushed, a grey cloud-upload when unpublished; tooltip in words; click opens the
   Git panel. Fed by `shared("lens.sync")`, written only when it changes.
 

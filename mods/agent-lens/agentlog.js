@@ -2,7 +2,7 @@
 // (~/.claude/projects/<folder>/<session>.jsonl) on the agent's machine. Read-only.
 // Other agents don't write a transcript this reads: callers show "not reported" for them.
 
-import { exec, home } from "herdr";
+import { exec, hc, home } from "herdr";
 import { lite } from "./perf.js";
 
 // Shared by every copy of the mod (module scope): one parse per transcript change.
@@ -29,11 +29,38 @@ function folders(cwd, h) {
 /** Forget which transcript a terminal used (after /clear, /resume…): the next look searches again. */
 export const forgetTranscript = (address) => FIND.delete(address);
 
-/** The transcript for an agent: the session whose title matches the terminal's, else the newest there. */
+/** The session ID of the Claude Code process running in a terminal now: the terminal's foreground
+ *  process, looked up in Claude Code's own registry (~/.claude/sessions/<pid>.json). null: unknown. */
+async function runningSession(address, on) {
+  try {
+    const pid = JSON.parse((await hc(["get", address])).stdout).foreground?.pid;
+    if (!Number.isInteger(pid)) return null;
+    const r = await exec("sh", ["-c", 'cat "$HOME/.claude/sessions/$1.json" 2>/dev/null', "sh", String(pid)], { on, timeout: 10000 });
+    const id = JSON.parse(r.stdout).sessionId;
+    return /^[A-Za-z0-9-]+$/.test(id ?? "") ? id : null;
+  } catch { return null; }
+}
+
+/** The transcript for an agent: its running session's own log. If the session can't be identified,
+ *  only a log whose title matches the terminal's. Never just the newest one in the folder: that is
+ *  another conversation until this agent writes its own. */
 export async function findTranscript(agent, cwd, on) {
   if (!isClaude(agent) || !cwd) return null;
+  // A miss is retried soon (a new session's log appears with its first message).
   const memo = FIND.get(agent.address);
-  if (memo && Date.now() - memo.at < 60000 && memo.cwd === cwd) return memo.file ? memo : null;
+  if (memo && Date.now() - memo.at < (memo.file ? 10000 : 3000) && memo.cwd === cwd) return memo.file ? memo : null;
+  const id = await runningSession(agent.address, on);
+  if (id) {
+    // Searched in every project folder: the session may have started in another one.
+    let file = null;
+    try {
+      const r = await exec("sh", ["-c", 'for f in "$HOME"/.claude/projects/*/"$1".jsonl; do [ -f "$f" ] && printf %s "$f" && break; done; exit 0', "sh", id], { on, timeout: 10000 });
+      file = r.stdout.trim() || null;
+    } catch { return null; }
+    const res = { at: Date.now(), cwd, file, how: file ? "session" : null };
+    FIND.set(agent.address, res);
+    return file ? res : null;
+  }
   const h = on ? null : home();
   let homeDir = h;
   if (on) {
@@ -74,10 +101,9 @@ export async function findTranscript(agent, cwd, on) {
   for (const r of rows) r.title = TITLES.get(r.file)?.title ?? null;
   const want = clean(agent.title);
   const titled = want ? rows.find((r) => r.title && (r.title === want || want.startsWith(r.title.slice(0, 24)) || r.title.startsWith(want.replace(/…$/, "")))) : null;
-  const pick = titled ?? rows[0] ?? null;
-  const res = { at: Date.now(), cwd, file: pick?.file ?? null, how: titled ? "title" : pick ? "newest" : null, others: rows.length };
+  const res = { at: Date.now(), cwd, file: titled?.file ?? null, how: titled ? "title" : null };
   FIND.set(agent.address, res);
-  return pick ? res : null;
+  return titled ? res : null;
 }
 
 const CONTEXT = new Map(); // file -> { size, tokens }

@@ -30,16 +30,19 @@ const S = {
   ghCli: null, // the GitHub CLI is installed (checked once)
   ghPath: "gh", // where it is (Homebrew's folders aren't always on a GUI app's PATH)
   ghAuth: { at: 0, ok: null, loading: false }, // signed in to github.com (checked at most once a minute)
+  op: null, // an operation waiting to be finished: "merge" | "rebase" | "cherry-pick" | "revert"
+  stashes: { sig: null, loading: false, items: [] }, // [{ ref: "stash@{0}", msg, at }]
+  prs: { at: 0, loading: false, items: null, error: null }, // open pull requests (gh pr list)
 };
 export const sync = () => S;
 
 const git = (args, opts = {}) => exec("git", [...READ, ...args], { cwd: S.root, on: S.on, timeout: 30000, ...opts });
 // Actions: no terminal prompts (a missing login fails at once instead of hanging).
 const gitAct = (args, timeout = 120000) =>
-  exec("sh", ["-c", 'GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never exec git "$@"', "sh", ...args], { cwd: S.root, on: S.on, timeout });
+  exec("sh", ["-c", 'GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_EDITOR=true exec git "$@"', "sh", ...args], { cwd: S.root, on: S.on, timeout });
 
 // Files by state too: staging a file changes its XY, not the count.
-const stamp = () => `${S.root}|${S.st?.oid}|${S.st?.head}|${S.st?.upstream}|${S.st?.ahead}|${S.st?.behind}|${S.st?.files.map((f) => f.xy + f.path).join("\0")}|${S.error}|${S.busy}|${S.msg?.at}|${S.fetchedAt}`;
+const stamp = () => `${S.root}|${S.st?.oid}|${S.st?.head}|${S.st?.upstream}|${S.st?.ahead}|${S.st?.behind}|${S.st?.files.map((f) => f.xy + f.path).join("\0")}|${S.error}|${S.busy}|${S.msg?.at}|${S.fetchedAt}|${S.op}`;
 
 // ── Status ────────────────────────────────────────────────────────────────────
 
@@ -61,6 +64,8 @@ function parseStatus(out) {
   return st;
 }
 
+/** Unmerged (Merge Changes): a merge, rebase, cherry-pick or stash apply stopped on this file. */
+export const isConflict = (f) => f.xy === "UU";
 /** In the index (Staged Changes) / in the work tree (Changes). Porcelain v2 writes "." for "same". */
 export const isStaged = (f) => f.xy !== "??" && f.xy !== "UU" && f.xy[0] !== ".";
 export const isUnstaged = (f) => f.xy === "??" || f.xy === "UU" || f.xy[1] !== ".";
@@ -86,10 +91,18 @@ async function readRemotes() {
   S.remotesAt = Date.now();
 }
 
+// When the remote was last fetched, and whether a merge/rebase/cherry-pick/revert is half done
+// (VS Code's "Merge Changes" state), in one process.
+const REPO_INFO = 'g=$(git rev-parse --git-dir 2>/dev/null) || exit 0; c=$(git rev-parse --git-common-dir 2>/dev/null); f="$c/FETCH_HEAD"; '
+  + 'if [ -f "$f" ]; then stat -f %m "$f" 2>/dev/null || stat -c %Y "$f"; else echo 0; fi; '
+  + 'if [ -d "$g/rebase-merge" ] || [ -d "$g/rebase-apply" ]; then echo rebase; elif [ -f "$g/MERGE_HEAD" ]; then echo merge; '
+  + 'elif [ -f "$g/CHERRY_PICK_HEAD" ]; then echo cherry-pick; elif [ -f "$g/REVERT_HEAD" ]; then echo revert; else echo none; fi';
 async function readFetchTime() {
-  const r = await exec("sh", ["-c", 'd=$(git rev-parse --git-common-dir 2>/dev/null) || exit 0; f="$d/FETCH_HEAD"; [ -f "$f" ] || exit 0; stat -f %m "$f" 2>/dev/null || stat -c %Y "$f"'], { cwd: S.root, on: S.on, timeout: 5000 });
-  const s = Number(r.stdout.trim());
+  const r = await exec("sh", ["-c", REPO_INFO], { cwd: S.root, on: S.on, timeout: 5000 });
+  const [t, op] = r.stdout.trim().split("\n");
+  const s = Number(t);
   S.fetchedAt = s > 0 ? s * 1000 : null;
+  S.op = op && op !== "none" ? op : null;
 }
 
 /** Refreshes when older than `maxAge` (or the folder changed); redraws `cx` only on a change. */
@@ -151,6 +164,14 @@ export function syncSummary() {
 
 /** The repository is a whole home folder (or the disk's root): almost always a `git init` run in
  *  the wrong place. Committing there would take SSH keys, shell history and app data along. */
+/** A home folder or the disk's root: never a repository Agent Lens commits, inits or clones into. */
+export function homeLike(path) {
+  const r = (path ?? "").replace(/\/+$/, "");
+  if (r === "" || r === "/" || /^\/(Users|home)$/.test(r)) return true;
+  if (!S.on && r === home().replace(/\/+$/, "")) return true;
+  return /^\/(Users|home)\/[^/]+$|^\/root$/.test(r);
+}
+
 export function unsafeRoot() {
   const r = (S.root ?? "").replace(/\/+$/, "");
   if (!r) return false;
@@ -315,6 +336,93 @@ export function loadPr(cx, force = false) {
 }
 
 /** Finds the GitHub CLI once: on PATH, else Homebrew's usual folders. */
+/** Stashes (the Stashes section), read when it's open and something changed. */
+export function loadStashes(cx, force = false) {
+  const T = S.stashes;
+  const sig = `${S.root}|${S.st?.oid}|${S.st?.files.length}`;
+  if (!S.root || T.loading || (!force && T.sig === sig)) return;
+  T.loading = true;
+  cx.spawn(async (cx) => {
+    try { T.items = await stashList(); } catch { T.items = []; }
+    T.sig = sig; T.loading = false;
+    cx.notify();
+  });
+}
+async function stashList() {
+  const r = await git(["stash", "list", "--format=%gd%x1f%s%x1f%ct"]);
+  return r.stdout.split("\n").filter(Boolean).map((l) => {
+    const [ref, msg, t] = l.split("\x1f");
+    return { ref, msg: (msg ?? "").replace(/^(WIP on|On) [^:]+: /, ""), at: Number(t) * 1000 };
+  });
+}
+
+/** Open pull requests of this repository (GitHub section), at most once a minute. */
+export function loadPrs(cx, force = false) {
+  const P = S.prs;
+  if (!S.root || !S.gh || S.on || P.loading || (!force && Date.now() - P.at < 60000)) return;
+  P.loading = true;
+  cx.spawn(async (cx) => {
+    try { P.items = await prList(); P.error = null; } catch (e) { P.items = []; P.error = String(e?.message ?? e); }
+    P.at = Date.now(); P.loading = false;
+    cx.notify();
+  });
+}
+async function prList() {
+  await findGh();
+  if (!S.ghCli) throw new Error("Install the GitHub CLI (brew install gh) to list pull requests.");
+  const r = await exec(S.ghPath, ["pr", "list", "--limit", "50", "--json", "number,title,headRefName,author,isDraft,updatedAt,url"], { cwd: S.root, timeout: 30000 });
+  if (r.code !== 0) throw new Error(/auth|login/i.test(r.stderr) ? "Sign in to the GitHub CLI (gh auth login) to see pull requests." : (r.stderr.trim().split("\n").pop() || "gh pr list failed"));
+  return JSON.parse(r.stdout || "[]");
+}
+
+/**
+ * Items for the panel's quick pick (VS Code's "Select a branch…" lists). Each item:
+ * { label, detail?, value, icon? }. Read on demand, never polled.
+ */
+export async function listOf(kind) {
+  switch (kind) {
+    case "branches":
+    case "local":
+    case "remote-branches": {
+      const refs = kind === "local" ? ["refs/heads"] : kind === "remote-branches" ? ["refs/remotes"] : ["refs/heads", "refs/remotes"];
+      const r = await git(["for-each-ref", "--sort=-committerdate", "--format=%(refname)%1f%(refname:short)%1f%(subject)", ...refs]);
+      return r.stdout.split("\n").filter(Boolean).map((l) => l.split("\x1f"))
+        .filter(([full]) => !/\/HEAD$/.test(full))
+        .filter(([, short]) => short !== S.st?.head || kind === "remote-branches")
+        .map(([full, short, subj]) => ({ label: short, detail: subj, value: short, icon: full.startsWith("refs/remotes/") ? "cloud" : "git-branch" }));
+    }
+    case "remotes": {
+      await readRemotes();
+      return S.remotes.map((x) => ({ label: x.name, detail: x.url, value: x.name, icon: "cloud" }));
+    }
+    case "tags": {
+      const r = await git(["tag", "--sort=-creatordate"]);
+      return r.stdout.split("\n").filter(Boolean).map((t) => ({ label: t, value: t, icon: "tag" }));
+    }
+    case "stashes":
+      return (await stashList()).map((x) => ({ label: x.ref, detail: x.msg, value: x.ref, icon: "archive" }));
+    case "prs":
+      return (await prList()).map((p) => ({ label: `#${p.number} ${p.title}`, detail: `${p.headRefName} · ${p.author?.login ?? ""}${p.isDraft ? " · draft" : ""}`, value: String(p.number), icon: "git-pull-request" }));
+    case "ghrepos": {
+      // Your repositories, newest first (GitHub CLI). Others' public ones: type owner/name.
+      await findGh();
+      if (!S.ghCli) return [];
+      const r = await exec(S.ghPath, ["repo", "list", "--limit", "200", "--json", "nameWithOwner,description,isPrivate,updatedAt"], { timeout: 30000 });
+      if (r.code !== 0) return [];
+      return JSON.parse(r.stdout || "[]").map((x) => ({ label: x.nameWithOwner, detail: `${x.isPrivate ? "Private" : "Public"}${x.description ? ` · ${x.description}` : ""}`, value: x.nameWithOwner, icon: "github" }));
+    }
+    default: return [];
+  }
+}
+
+/** The GitHub CLI is installed and signed in (Clone from GitHub lists your repositories). */
+export async function ghReady() {
+  await findGh();
+  if (!S.ghCli) return false;
+  const r = await exec(S.ghPath, ["auth", "status", "--hostname", "github.com"], { timeout: 15000 });
+  return r.code === 0;
+}
+
 async function findGh() {
   if (S.ghCli !== null) return;
   try {
@@ -380,6 +488,7 @@ function explain(r, what) {
   if (/Not possible to fast-forward|diverg/i.test(text)) return `Your branch and the remote both have new commits. Use “Pull with rebase”.`;
   if (/Could not resolve host|unable to access/i.test(text)) return `Couldn't reach the remote. Check your internet connection.`;
   if (/nothing to commit/i.test(text)) return "Nothing to commit.";
+  if (/CONFLICT|could not apply|after resolving the conflicts/i.test(text)) return "Stopped on conflicts. Fix the files under Merge Changes, stage them, then press Continue (or Abort to go back).";
   if (/would be overwritten|Please commit your changes or stash them/i.test(text)) return "Your uncommitted changes would be overwritten. Commit them first.";
   const lines = text.split("\n").map((l) => l.trim()).filter((l) => l && !/^hint:/.test(l));
   return lines.slice(-4).join("\n").slice(0, 400) || `${what} failed (exit ${r.code}).`;
@@ -421,8 +530,17 @@ async function syncNow(remote) {
 }
 
 /** Runs one action (a click). `opts`: { message, branch, quiet }. */
+// Actions that work without a repository (they make one).
+const NO_REPO = new Set(["init", "clone"]);
+const refOk = (r) => typeof r === "string" && r.length > 0 && r.length < 256 && !r.startsWith("-") && !/[\s\0]/.test(r);
+const shaOk = (h) => typeof h === "string" && /^[0-9a-f]{7,40}$/.test(h);
+const plural = (n, w) => `${n} ${n === 1 ? w : `${w}s`}`;
+/** owner/name typed or picked: GitHub. */
+const SLUG = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+/** Runs one action (a click). `opts` depend on the action (message, branch, files, ref…). */
 export function act(cx, what, opts = {}) {
-  if (S.busy || !S.root) return;
+  if (S.busy || (!S.root && !NO_REPO.has(what))) return;
   S.busy = what;
   if (!opts.quiet) S.msg = null;
   cx.notify();
@@ -470,19 +588,23 @@ export function act(cx, what, opts = {}) {
           const now = await readStatus("normal");
           // Like VS Code: with something staged, commit just that; with nothing staged, commit
           // every change (stage all first).
+          // `only`: "staged" (VS Code's Commit Staged) or "all" (Commit All); otherwise smart commit.
           const staged = now.files.filter(isStaged);
-          const going = staged.length ? staged : now.files;
+          if (opts.only === "staged" && !staged.length) { msg = fail("Nothing is staged. Stage files with + first, or use Commit All."); break; }
+          const useAll = opts.only === "all" || !staged.length;
+          const going = useAll ? now.files : staged;
           if (!going.length) { msg = fail("Nothing to commit."); break; }
+          if (going.some(isConflict)) { msg = fail("Some files still have conflicts. Fix them under Merge Changes and stage them first."); break; }
           const risky = riskyFiles(going);
           if (risky.length) { msg = fail(`Not committed: ${risky.slice(0, 4).join(", ")}${risky.length > 4 ? ` and ${risky.length - 4} more` : ""} look private (keys, passwords or history). Add them to .gitignore, or commit in a terminal if you're sure.`); break; }
           if (going.length > 2000) { msg = fail(`Not committed: ${going.length} changed files is more than a project usually has. Check you're in the right folder and that build output is in .gitignore.`); break; }
-          if (!staged.length) {
+          if (useAll) {
             const add = await gitAct(["add", "-A"], 180000);
             if (add.code !== 0) { msg = fail(explain(add, "Staging")); break; }
           }
           const c = await gitAct(["commit", "-m", message], 60000);
           if (c.code !== 0) { msg = fail(explain(c, "Committing")); break; }
-          const what1 = staged.length ? `Committed ${staged.length} staged ${staged.length === 1 ? "file" : "files"}` : "Committed";
+          const what1 = !useAll ? `Committed ${staged.length} staged ${staged.length === 1 ? "file" : "files"}` : "Committed";
           if (what === "commit") { msg = ok(`${what1}. It's on this computer only until you push.`); break; }
           if (what === "commit-sync") { const m = await syncNow(remote); msg = m.kind === "ok" ? ok(`${what1}. ${m.text}`) : fail(`${what1}, but syncing failed: ${m.text}`, m.retry); break; }
           const fresh = await readStatus();
@@ -577,7 +699,262 @@ export function act(cx, what, opts = {}) {
         case "delete": {
           // -d refuses a branch whose commits aren't merged anywhere: nothing is lost.
           const r = await gitAct(["branch", "-d", opts.branch], 30000);
-          msg = r.code === 0 ? ok(`Deleted “${opts.branch}”.`) : fail(/not fully merged/i.test(r.stderr) ? `“${opts.branch}” has commits that aren't merged, so it was kept.` : explain(r, "Deleting"));
+          msg = r.code === 0 ? ok(`Deleted “${opts.branch}”.`) : /not fully merged/i.test(r.stderr)
+            ? { ...fail(`“${opts.branch}” has commits that aren't merged anywhere, so it was kept.`), action: { label: "Force delete", what: "delete-force", opts: { branch: opts.branch } } }
+            : fail(explain(r, "Deleting"));
+          break;
+        }
+        // ── Repository ──────────────────────────────────────────────────────────
+        case "init": {
+          const dir = (S.cwd ?? "").replace(/\/+$/, "");
+          if (!dir) { msg = fail("Open a tab in a project folder first."); break; }
+          if (homeLike(dir)) { msg = fail("This is your home folder (or the disk's root). Initialize a repository inside a project folder instead."); break; }
+          const r = await exec("git", ["init"], { cwd: dir, on: S.on, timeout: 30000 });
+          msg = r.code === 0 ? ok("Initialized an empty git repository. Write a message and Commit to make the first commit.") : fail(explain(r, "Initializing"));
+          S.root = null;
+          break;
+        }
+        case "clone": {
+          // VS Code's Clone Repository: a URL or owner/name, into a folder you pick.
+          const src = (opts.url ?? "").trim().replace(/\/+$/, "");
+          const slug = SLUG.test(src) ? src : null;
+          const gh = !slug && githubOf(src);
+          const url = slug ? `https://github.com/${slug}.git` : src;
+          if (!slug && !validRemoteUrl(url)) { msg = fail("That isn't a repository URL. Use https://github.com/owner/name, git@github.com:owner/name.git or owner/name."); break; }
+          const parent = (opts.parent ?? "").replace(/\/+$/, "") || "/";
+          if (!parent.startsWith("/") || /[\n\0]/.test(parent)) { msg = fail("Pick the folder to clone into."); break; }
+          const name = (url.split(/[/:]/).pop() || "").replace(/\.git$/, "");
+          if (!REPO_NAME.test(name)) { msg = fail(`Couldn't tell the repository's name from “${src}”.`); break; }
+          const dest = `${parent === "/" ? "" : parent}/${name}`;
+          const there = await exec("sh", ["-c", '[ -e "$1" ] && echo yes || echo no', "sh", dest], { on: S.on, timeout: 5000 });
+          if (there.stdout.trim() === "yes") { msg = fail(`“${dest}” already exists. Pick another folder, or open that one.`); break; }
+          await findGh();
+          const ghSlug = slug ?? (gh ? `${gh.owner}/${gh.repo}` : null);
+          // The GitHub CLI clones private repositories with your login; plain git otherwise.
+          const r = ghSlug && !S.on && S.ghCli
+            ? await exec(S.ghPath, ["repo", "clone", ghSlug, dest], { cwd: parent, timeout: 900000 })
+            : await exec("sh", ["-c", 'GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never exec git clone -- "$1" "$2"', "sh", url, dest], { cwd: parent, on: S.on, timeout: 900000 });
+          msg = r.code === 0 ? { ...ok(`Cloned ${ghSlug ?? name} into ${dest}.`), open: { path: dest, name } } : fail(explain(r, "Cloning"));
+          break;
+        }
+        // ── Commit ──────────────────────────────────────────────────────────────
+        case "commit-amend": {
+          if (!st?.oid) { msg = fail("There's no commit to amend yet."); break; }
+          if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't commit here."); break; }
+          if (st.upstream && !st.ahead) { msg = fail("The last commit is already pushed. Amending it would rewrite GitHub's history, so make a new commit instead."); break; }
+          const now = await readStatus("normal");
+          const going = opts.only === "all" ? now.files : now.files.filter(isStaged);
+          const risky = riskyFiles(going);
+          if (risky.length) { msg = fail(`Not amended: ${risky.slice(0, 4).join(", ")} look private. Add them to .gitignore.`); break; }
+          if (going.some(isConflict)) { msg = fail("Some files still have conflicts. Fix them first."); break; }
+          if (opts.only === "all" && going.length) {
+            const add = await gitAct(["add", "-A"], 180000);
+            if (add.code !== 0) { msg = fail(explain(add, "Staging")); break; }
+          }
+          const message = (opts.message ?? "").trim();
+          const r = await gitAct(["commit", "--amend", ...(message ? ["-m", message] : ["--no-edit"])], 60000);
+          msg = r.code === 0 ? ok(`Amended the last commit${going.length ? ` with ${plural(going.length, "file")}` : ""}${message ? " and its message" : ""}.`) : fail(explain(r, "Amending"));
+          break;
+        }
+        case "undo": {
+          // VS Code's Undo Last Commit: the commit goes, its changes come back staged.
+          if (!st?.oid) { msg = fail("There's no commit to undo."); break; }
+          if (st.upstream && !st.ahead) { msg = fail("The last commit is already pushed. Undoing it here would make your branch differ from GitHub. Revert it from the Graph instead."); break; }
+          const parent = await git(["rev-parse", "--verify", "-q", "HEAD~1"]);
+          const r = parent.code === 0 ? await gitAct(["reset", "--soft", "HEAD~1"], 30000) : await gitAct(["update-ref", "-d", "HEAD"], 30000);
+          msg = r.code === 0 ? ok("Undid the last commit. Its changes are staged again.") : fail(explain(r, "Undoing"));
+          break;
+        }
+        // ── Merge, rebase, conflicts ────────────────────────────────────────────
+        case "merge":
+        case "rebase-onto": {
+          if (!refOk(opts.branch)) { msg = fail("Pick a branch."); break; }
+          if (!st?.head || st.detached) { msg = fail("Switch to a branch first."); break; }
+          const r = what === "merge" ? await gitAct(["merge", "--no-edit", opts.branch], 180000) : await gitAct(["rebase", opts.branch], 180000);
+          const out = `${r.stdout}\n${r.stderr}`;
+          if (r.code === 0) msg = ok(/up to date|up-to-date/i.test(out) ? "Already up to date." : what === "merge" ? `Merged “${opts.branch}” into “${st.head}”.` : `Rebased “${st.head}” onto “${opts.branch}”.`);
+          else msg = fail(/CONFLICT|could not apply/i.test(out)
+            ? `${what === "merge" ? "Merging" : "Rebasing"} stopped on conflicts. Fix the files under Merge Changes, stage them, then press Continue (or Abort to go back).`
+            : explain(r, what === "merge" ? "Merging" : "Rebasing"));
+          break;
+        }
+        case "abort":
+        case "continue": {
+          const op = S.op;
+          if (!op) { msg = fail("There's nothing in progress."); break; }
+          if (what === "continue") {
+            const now = await readStatus("no");
+            if (now.files.some(isConflict)) { msg = fail("Some files still have conflicts. Fix them, stage them with +, then Continue."); break; }
+          }
+          const r = what === "abort" ? await gitAct([op, "--abort"], 60000)
+            : op === "merge" ? await gitAct(["commit", "--no-edit"], 60000) : await gitAct([op, "--continue"], 120000);
+          msg = r.code === 0 ? ok(what === "abort" ? `Aborted the ${op}. Everything is back as it was.` : `Finished the ${op}.`) : fail(explain(r, what === "abort" ? "Aborting" : "Continuing"));
+          break;
+        }
+        case "resolve": {
+          // Accept Current (ours) or Incoming (theirs) for whole files, then mark them resolved.
+          const paths = (opts.files ?? []).map((f) => f.path);
+          if (!paths.length || !["ours", "theirs"].includes(opts.side)) break;
+          const r = await gitAct(["--literal-pathspecs", "checkout", `--${opts.side}`, "--", ...paths], 60000);
+          if (r.code !== 0) { msg = fail(explain(r, "Resolving")); break; }
+          const a = await gitAct(["--literal-pathspecs", "add", "--", ...paths], 60000);
+          msg = a.code === 0 ? ok(`Kept the ${opts.side === "ours" ? "current" : "incoming"} version of ${plural(paths.length, "file")}.`) : fail(explain(a, "Staging"));
+          break;
+        }
+        // ── Stash ───────────────────────────────────────────────────────────────
+        case "stash": {
+          if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't stash here."); break; }
+          const m = (opts.message ?? "").trim();
+          const r = await gitAct(["stash", "push", ...(opts.mode === "untracked" ? ["--include-untracked"] : opts.mode === "staged" ? ["--staged"] : []), ...(m ? ["-m", m] : [])], 120000);
+          msg = r.code !== 0 ? fail(explain(r, "Stashing")) : /No local changes/i.test(r.stdout) ? fail("There are no changes to stash.") : ok("Stashed. Find it under Stashes to apply or pop it.");
+          break;
+        }
+        case "stash-apply":
+        case "stash-pop":
+        case "stash-drop": {
+          const ref = opts.ref ?? "stash@{0}";
+          if (!/^stash@\{\d+\}$/.test(ref)) { msg = fail("Pick a stash."); break; }
+          const verb = what.slice(6);
+          const r = await gitAct(["stash", verb, ref], 120000);
+          const out = `${r.stdout}\n${r.stderr}`;
+          msg = r.code === 0 ? ok(verb === "drop" ? `Dropped ${ref}.` : verb === "pop" ? "Applied the stash and removed it." : "Applied the stash. It's kept under Stashes.")
+            : fail(/CONFLICT/i.test(out) ? "The stash conflicts with your changes. Fix the files under Merge Changes and stage them." : explain(r, "Applying the stash"));
+          break;
+        }
+        case "stash-clear": {
+          const r = await gitAct(["stash", "clear"], 30000);
+          msg = r.code === 0 ? ok("Dropped every stash.") : fail(explain(r, "Dropping stashes"));
+          break;
+        }
+        // ── Branches ────────────────────────────────────────────────────────────
+        case "create-from": {
+          const name = (opts.branch ?? "").trim();
+          const v = await git(["check-ref-format", "--branch", name]);
+          if (!name || v.code !== 0 || name.startsWith("-")) { msg = fail(`“${name}” isn't a valid branch name.`); break; }
+          if (!refOk(opts.base)) { msg = fail("Pick what to start the branch from."); break; }
+          const r = await gitAct(["switch", "-c", name, opts.base], 60000);
+          msg = r.code === 0 ? ok(`Created “${name}” from ${opts.base.length === 40 ? opts.base.slice(0, 7) : opts.base} and switched to it.`) : fail(explain(r, "Creating the branch"));
+          break;
+        }
+        case "rename": {
+          const to = (opts.to ?? "").trim();
+          const v = await git(["check-ref-format", "--branch", to]);
+          if (!to || v.code !== 0 || to.startsWith("-")) { msg = fail(`“${to}” isn't a valid branch name.`); break; }
+          if (!refOk(opts.branch)) break;
+          const r = await gitAct(["branch", "-m", opts.branch, to], 30000);
+          msg = r.code === 0 ? ok(`Renamed “${opts.branch}” to “${to}”.${st?.upstream && opts.branch === st.head ? " Its GitHub copy keeps the old name until you publish this one." : ""}`) : fail(explain(r, "Renaming"));
+          break;
+        }
+        case "delete-force": {
+          if (!refOk(opts.branch)) break;
+          const r = await gitAct(["branch", "-D", opts.branch], 30000);
+          msg = r.code === 0 ? ok(`Deleted “${opts.branch}”, including its unmerged commits.`) : fail(explain(r, "Deleting"));
+          break;
+        }
+        case "delete-remote": {
+          // "origin/feature" → git push origin --delete feature
+          const i = (opts.branch ?? "").indexOf("/");
+          const rem = opts.branch?.slice(0, i), br = opts.branch?.slice(i + 1);
+          if (i < 1 || !refOk(rem) || !refOk(br)) break;
+          const r = await gitAct(["push", rem, "--delete", br]);
+          msg = r.code === 0 ? ok(`Deleted “${br}” on ${rem}.`) : fail(explain(r, "Deleting the remote branch"));
+          break;
+        }
+        // ── Remotes, pull and push ──────────────────────────────────────────────
+        case "remote-add": {
+          const name = (opts.name ?? "").trim(), url = (opts.url ?? "").trim();
+          if (!/^[A-Za-z0-9._-]{1,60}$/.test(name)) { msg = fail(`“${name}” isn't a valid remote name.`); break; }
+          if (!validRemoteUrl(url)) { msg = fail("That doesn't look like a repository URL (https://github.com/you/name.git)."); break; }
+          const r = await gitAct(["remote", "add", name, url], 10000);
+          if (r.code !== 0) { msg = fail(explain(r, "Adding the remote")); break; }
+          const f = await gitAct(["fetch", name], 60000);
+          msg = f.code === 0 ? ok(`Added the remote “${name}” and fetched it.`) : ok(`Added the remote “${name}”. Fetching it failed: ${explain(f, "Fetching")}`);
+          break;
+        }
+        case "remote-remove": {
+          if (!refOk(opts.name)) break;
+          const r = await gitAct(["remote", "remove", opts.name], 10000);
+          msg = r.code === 0 ? ok(`Removed the remote “${opts.name}”. Nothing on GitHub was deleted.`) : fail(explain(r, "Removing the remote"));
+          break;
+        }
+        case "fetch-from": {
+          if (!refOk(opts.remote)) break;
+          const r = await gitAct(["fetch", "--prune", opts.remote], 60000);
+          msg = r.code === 0 ? ok(`Fetched ${opts.remote}.`) : fail(explain(r, "Fetching"), "fetch");
+          break;
+        }
+        case "pull-from": {
+          if (!refOk(opts.remote) || !refOk(opts.branch)) break;
+          const r = await gitAct(["pull", "--no-rebase", "--no-edit", opts.remote, opts.branch]);
+          msg = r.code === 0 ? ok(/Already up to date/.test(r.stdout) ? "Already up to date." : `Pulled ${opts.remote}/${opts.branch}.`) : fail(explain(r, "Pulling"));
+          break;
+        }
+        case "push-to": {
+          if (unsafeRoot()) { msg = fail("This repository is your whole home folder. Agent Lens won't push it."); break; }
+          if (!refOk(opts.remote) || !st?.head || st.detached) { msg = fail("There's no branch to push."); break; }
+          const r = await gitAct(["push", ...(st.upstream ? [] : ["-u"]), opts.remote, st.head]);
+          msg = r.code === 0 ? ok(`Pushed “${st.head}” to ${opts.remote}.`) : fail(explain(r, "Pushing"), "push");
+          break;
+        }
+        case "push-force": {
+          // VS Code's Push (Force): --force-with-lease never overwrites commits you haven't seen.
+          if (unsafeRoot() || !st?.upstream) { msg = fail("This branch isn't on a remote yet."); break; }
+          const r = await gitAct(["push", "--force-with-lease"]);
+          msg = r.code === 0 ? ok("Force-pushed (with lease). The remote now matches your branch.") : fail(explain(r, "Force-pushing"));
+          break;
+        }
+        // ── Tags ────────────────────────────────────────────────────────────────
+        case "tag": {
+          const name = (opts.name ?? "").trim();
+          const v = await git(["check-ref-format", `refs/tags/${name}`]);
+          if (!name || v.code !== 0 || name.startsWith("-")) { msg = fail(`“${name}” isn't a valid tag name.`); break; }
+          if (opts.at && !shaOk(opts.at)) break;
+          const m = (opts.message ?? "").trim();
+          const r = await gitAct(["tag", ...(m ? ["-a", name, "-m", m] : [name]), ...(opts.at ? [opts.at] : [])], 30000);
+          msg = r.code === 0 ? ok(`Tagged ${opts.at ? opts.at.slice(0, 7) : "HEAD"} as “${name}”. Push Tags to put it on GitHub.`) : fail(explain(r, "Tagging"));
+          break;
+        }
+        case "tag-delete": {
+          if (!refOk(opts.name)) break;
+          const r = await gitAct(["tag", "-d", opts.name], 30000);
+          msg = r.code === 0 ? ok(`Deleted the tag “${opts.name}” here.`) : fail(explain(r, "Deleting the tag"));
+          break;
+        }
+        case "tag-delete-remote": {
+          if (!refOk(opts.name) || !remote) break;
+          const r = await gitAct(["push", remote, "--delete", `refs/tags/${opts.name}`]);
+          msg = r.code === 0 ? ok(`Deleted the tag “${opts.name}” on ${remote}.`) : fail(explain(r, "Deleting the remote tag"));
+          break;
+        }
+        case "push-tags": {
+          if (!remote) { msg = fail("There's no remote to push to."); break; }
+          const r = await gitAct(["push", remote, "--tags"]);
+          msg = r.code === 0 ? ok(`Pushed tags to ${remote}.`) : fail(explain(r, "Pushing tags"));
+          break;
+        }
+        // ── A commit in the Graph ───────────────────────────────────────────────
+        case "checkout-commit": {
+          if (!shaOk(opts.sha)) break;
+          const r = await gitAct(["switch", "--detach", opts.sha], 60000);
+          msg = r.code === 0 ? ok(`Checked out ${opts.sha.slice(0, 7)} (detached). Create a branch here to keep new commits.`) : fail(explain(r, "Checking out"));
+          break;
+        }
+        case "cherry-pick":
+        case "revert": {
+          if (!shaOk(opts.sha)) break;
+          const r = await gitAct(what === "revert" ? ["revert", "--no-edit", opts.sha] : ["cherry-pick", opts.sha], 120000);
+          msg = r.code === 0 ? ok(what === "revert" ? `Reverted ${opts.sha.slice(0, 7)} with a new commit.` : `Cherry-picked ${opts.sha.slice(0, 7)} onto “${st?.head}”.`)
+            : fail(explain(r, what === "revert" ? "Reverting" : "Cherry-picking"));
+          break;
+        }
+        // ── GitHub ──────────────────────────────────────────────────────────────
+        case "pr-checkout": {
+          const n = Number(opts.number);
+          if (!Number.isInteger(n) || n < 1 || S.on) break;
+          await findGh();
+          if (!S.ghCli) { msg = fail("Checking out a pull request needs the GitHub CLI (brew install gh)."); break; }
+          const r = await exec(S.ghPath, ["pr", "checkout", String(n)], { cwd: S.root, timeout: 180000 });
+          msg = r.code === 0 ? ok(`Checked out pull request #${n}.`) : fail(explain(r, "Checking out the pull request"));
           break;
         }
         default:
@@ -585,7 +962,7 @@ export function act(cx, what, opts = {}) {
     } catch (e) { msg = fail(String(e?.message ?? e)); }
     S.busy = null;
     if (msg) S.msg = msg;
-    S.at = 0; S.remotesAt = 0; S.log.sig = null; S.branches.sig = null; S.pr.at = 0;
+    S.at = 0; S.remotesAt = 0; S.log.sig = null; S.branches.sig = null; S.pr.at = 0; S.stashes.sig = null; S.prs.at = 0;
     refreshSync(cx, 0);
     refreshChanges(cx, 0);
     cx.notify();

@@ -29,7 +29,7 @@
             { "id": "agents", "type": "block", "size": { "weight": 1.4 }, "min": 120,
               "content": { "mod": "agent-lens", "props": { "role": "crew" } } }
           ] },
-        { "id": "sidebar-footer", "type": "block", "size": { "px": 262 },
+        { "id": "sidebar-footer", "type": "block", "size": { "px": 184 },
           "content": { "mod": "agent-lens", "props": { "role": "footer" } } }
       ]
     },
@@ -61,7 +61,7 @@
                       "content": { "tab": "active",
                         "pane": { "gap": 8, "radius": 10, "background": "background", "lone": false,
                                   "border": { "width": 1, "color": "border" },
-                                  "focus": { "width": 1, "color": "#f477aa59" },
+                                  "focus": { "width": 1, "color": "#6e9bff59" },
                                   "header": { "content": { "mod": "pane" }, "height": 30, "position": "top", "reveal": "always" } } } },
                     { "id": "live", "type": "block", "background": "background",
                       "content": { "mod": "agent-lens", "props": { "role": "live" } } },

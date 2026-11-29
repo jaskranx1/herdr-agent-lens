@@ -16,34 +16,35 @@ export function modebar(view) {
   const since = tab?.working_since ?? null;
   const hasChanges = Boolean(view.changeCount);
 
-  const switcher = h_flex().id("lens-modes").h(36).p(3).gap(2).items_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.w(0.02))
+  const switcher = h_flex().id("lens-modes").h(32).p(2).gap(2).items_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.side)
     .children(MODES.map((m) => {
       const on = m.id === now || (m.id === "build" && isBuild(now));
       const warm = m.id === "understand";
-      const iconColor = warm ? c.champagne : on ? c.pink : c.fg3;
-      return h_flex().id(`lens-mode-${m.id}`).relative().h(28).px(12).gap(8).items_center().rounded(7)
-        .text_size(12.5).font_weight(600).cursor_pointer()
-        .when(on, (e) => e.bg(c.float).border(1).border_color(warm ? A(c.champagne, 0.22) : c.w(0.06)).text_color(c.fg))
-        .when(!on, (e) => e.text_color(c.fg3).hover((s) => s.text_color(c.fg2)))
+      const iconColor = on ? c.fg : c.fg3;
+      return h_flex().id(`lens-mode-${m.id}`).relative().h(26).px(12).gap(8).items_center().rounded(8)
+        .text_size(13).font_weight(500).cursor_pointer()
+        .when(on, (e) => e.bg(c.raised).border(1).border_color(c.w(0.08)).text_color(c.fg))
+        .when(!on, (e) => e.border(1).border_color(A(c.side, 0)).text_color(c.fg3).hover((s) => s.bg(c.w(0.04)).text_color(c.fg2)).active((s) => s.bg(c.w(0.07))))
         .on_mouse_down("left", stop)
         .on_click(() => setMode(m.id))
         .tooltip(m.id === "build" ? "Build: the agent's live terminal" : m.id === "understand" ? "Understand: explain the current changes" : m.id === "review" ? "Changes: review the uncommitted diff" : "Activity: what the agent did")
-        .child(ic(m.icon, 14, iconColor).when(warm && !on, (e) => e.opacity(0.7)))
+        .child(ic(m.icon, 14, iconColor))
         .child(m.label)
-        .when(warm && !on && hasChanges, (e) => e.child(div().absolute().right(6).top(6).size(6).rounded_full().bg(c.coral)));
+        // Unexplained changes waiting: a small dot in the accent, the one thing worth noticing here.
+        .when(warm && !on && hasChanges, (e) => e.child(div().absolute().right(4).top(4).size(6).rounded_full().bg(c.pink)));
     }));
 
   // The agent's real terminal is shown (a picker, or you asked for it): the way back.
   const raw = a && now === "build" && rawFor(a.address);
-  const back = h_flex().id("lens-rich-back").h(28).px(10).gap(6).items_center().rounded(7).flex_none().text_size(12).font_weight(600)
-    .border(1).border_color(A(c.pink, 0.3)).bg(A(c.pink, 0.08)).text_color(c.pink).cursor_pointer().hover((s) => s.bg(A(c.pink, 0.14)))
+  const back = h_flex().id("lens-rich-back").h(28).px(12).gap(6).items_center().rounded(8).flex_none().text_size(12).font_weight(500)
+    .border(1).border_color(c.line).bg(c.raised).text_color(c.fg).cursor_pointer().hover((s) => s.border_color(c.w(0.14))).active((s) => s.bg(c.w(0.03)))
     .tooltip("Back to the rich view of this agent").on_mouse_down("left", stop).on_click(() => backToRich(a.address))
-    .child(ic("sparkles", 13)).child("Rich view");
+    .child(ic("message-square-text", 14, c.fg3)).child("Rich view");
   const status = a
     ? h_flex().ml_auto().min_w(0).gap(12).items_center().text_size(12)
       .when(Boolean(raw), (e) => e.child(back))
-      .child(h_flex().gap(8).items_center().font_weight(600).text_color(c.fg2)
-        .child(agentGlyph(c, a.program, 13, c.fg3))
+      .child(h_flex().gap(8).items_center().font_weight(500).text_color(c.fg2)
+        .child(agentGlyph(c, a.program, 14, c.fg3))
         .child(div().whitespace_nowrap().child(a.program?.name ?? "Agent")))
       .child(h_flex().gap(6).items_center()
         .child(dot(st.color, st.pulse))

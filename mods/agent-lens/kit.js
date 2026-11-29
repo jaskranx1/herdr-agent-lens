@@ -7,7 +7,8 @@ import { h_flex, v_flex } from "gpui-base";
 import { theme, window } from "herdr";
 import { lite } from "./perf.js";
 
-export const F = { sans: "Manrope", display: "Space Grotesk", mono: "JetBrains Mono" };
+// One interface family plus a mono for figures and meta. `display` stays as an alias so callers keep working.
+export const F = { sans: "Manrope", display: "Manrope", mono: "JetBrains Mono" };
 export const ROOT = "mods/agent-lens";
 
 const hex = (c) => (typeof c === "string" && /^#[0-9a-fA-F]{6}/.test(c) ? c.slice(0, 7) : "#808080");
@@ -53,7 +54,7 @@ export function statusOf(c, s) {
 export function dot(color, pulse = false, size = 6) {
   const d = div().size(size).flex_none().rounded_full().bg(color);
   // Lite mode: a still dot (a pulsing one repaints the window every frame while an agent works).
-  return pulse && !lite() ? d.loop("opacity", { from: 0.35, to: 1, period: 2200 }) : d;
+  return pulse && !lite() ? d.loop("opacity", { from: 0.45, to: 1, period: 2400 }) : d;
 }
 
 const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
@@ -65,34 +66,41 @@ export function spinner(c, color) {
 /** A slow opacity pulse (a "working…" line), still in lite mode. */
 export const breathe = (el, from = 0.55, period = 1600) => (lite() ? el : el.loop("opacity", { from, to: 1, period }));
 
-export const kbd = (c, text) => h_flex().h(18).min_w(18).px(4).flex_none().items_center().justify_center().rounded(5)
-  .border(1).border_color(c.w(0.07)).bg(c.w(0.04)).font_family(F.mono).text_size(10.5).text_color(c.fg2).child(text);
+export const kbd = (c, text) => h_flex().h(18).min_w(18).px(4).flex_none().items_center().justify_center().rounded(4)
+  .border(1).border_color(c.w(0.08)).border_b(2).bg(c.w(0.04)).font_family(F.mono).text_size(10.5).text_color(c.fg2).child(text);
 
+/** A quiet tag: tinted text on a faint fill of the same tone. */
 export function badge(c, color, children, soft = 0.1) {
-  return h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(6).bg(A(color, soft))
-    .text_size(11).font_weight(600).text_color(color).children([].concat(children));
+  return h_flex().h(20).px(6).gap(4).flex_none().items_center().rounded(4).bg(A(color, soft))
+    .text_size(11).font_weight(500).text_color(color).children([].concat(children));
 }
-export const aiBadge = (c, label = "AI-generated") => badge(c, c.purple, [ic("sparkles", 11, c.purple), label]);
-export const verifiedBadge = (c, label = "From git") => badge(c, c.success, [ic("shield-check", 11, c.success), label]);
+/** Where a text came from, as quiet meta: a neutral tag with a dot in the source's tone. */
+const sourceTag = (c, tone, label) => h_flex().h(20).px(6).gap(6).flex_none().items_center().rounded(4)
+  .border(1).border_color(c.w(0.07)).text_size(11).text_color(c.fg3).child(dot(tone, false, 5)).child(label);
+export const aiBadge = (c, label = "AI-generated") => sourceTag(c, c.purple, label);
+export const verifiedBadge = (c, label = "From git") => sourceTag(c, c.success, label);
 
 /** Figma Button: primary (pink), secondary (outlined), ghost, warm (champagne). */
 export function button(c, id, variant, children, onClick, { size = "sm", disabled = false } = {}) {
-  let el = h_flex().id(id).flex_none().items_center().justify_center().font_weight(600)
-    .when(size === "sm", (e) => e.h(28).gap(6).rounded(7).px(10).text_size(12))
-    .when(size === "md", (e) => e.h(32).gap(8).rounded(8).px(12).text_size(12.5))
+  let el = h_flex().id(id).flex_none().items_center().justify_center().font_weight(500)
+    .when(size === "sm", (e) => e.h(28).gap(6).rounded(8).px(12).text_size(12))
+    .when(size === "md", (e) => e.h(32).gap(8).rounded(8).px(12).text_size(13))
     .on_mouse_down("left", stop);
-  if (variant === "primary") el = disabled ? el.bg(c.w(0.05)).text_color(c.fg3) : el.bg(c.pink).text_color(c.t.accent_foreground ?? "#2a0f1c").hover((s) => s.bg(A(c.pink, 0.88)));
-  else if (variant === "secondary") el = el.border(1).border_color(c.line).bg(c.w(0.03)).text_color(c.fg2).when(!disabled, (e) => e.hover((s) => s.bg(c.w(0.06)).text_color(c.fg))).when(disabled, (e) => e.opacity(0.5));
-  else if (variant === "warm") el = el.border(1).border_color(A(c.champagne, 0.2)).bg(A(c.champagne, 0.07)).text_color(c.champagne).hover((s) => s.bg(A(c.champagne, 0.12)));
-  else el = el.text_color(c.fg3).hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).when(disabled, (e) => e.opacity(0.4));
+  if (variant === "primary") el = disabled ? el.bg(c.w(0.05)).text_color(c.fg3)
+    : el.bg(c.pink).text_color(c.t.accent_foreground ?? "#0b1430").hover((s) => s.bg(A(c.pink, 0.9))).active((s) => s.bg(A(c.pink, 0.78)));
+  // "warm" was the design's champagne button; the chrome now has one accent, so it is a secondary.
+  else if (variant === "secondary" || variant === "warm") el = el.border(1).border_color(c.line).bg(c.raised).text_color(c.fg)
+    .when(!disabled, (e) => e.hover((s) => s.bg(A(c.raised, 0.6)).border_color(c.w(0.14))).active((s) => s.bg(c.w(0.03))))
+    .when(disabled, (e) => e.opacity(0.5));
+  else el = el.text_color(c.fg2).hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).active((s) => s.bg(c.w(0.08))).when(disabled, (e) => e.opacity(0.4));
   if (!disabled && onClick) el = el.cursor_pointer().on_click(onClick);
   return el.children([].concat(children));
 }
 
 export function iconButton(c, id, icon, onClick, { active = false, label, size = 28, iconSize = 15 } = {}) {
-  return div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded(7).cursor_pointer()
+  return div().id(id).size(size).flex_none().flex().items_center().justify_center().rounded(8).cursor_pointer()
     .bg(active ? c.w(0.07) : A(c.side, 0)).text_color(active ? c.fg : c.fg3)
-    .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
+    .hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).active((s) => s.bg(c.w(0.09)))
     .when(Boolean(label), (e) => e.tooltip(label))
     .on_mouse_down("left", stop).on_click(onClick)
     .child(typeof icon === "string" ? svg(`${ROOT}/icons/${icon}.svg`).size(iconSize) : icon);
@@ -100,14 +108,14 @@ export function iconButton(c, id, icon, onClick, { active = false, label, size =
 
 /** Figma Segmented: a pill track with the selected option raised. */
 export function segmented(c, id, options, value, onChange, { warm = null, fill = true } = {}) {
-  return h_flex().id(id).gap(2).p(3).rounded(9).border(1).border_color(c.lineSoft).bg(c.w(0.02)).flex_none()
+  return h_flex().id(id).gap(2).p(2).rounded(10).border(1).border_color(c.lineSoft).bg(c.side).flex_none()
     .children(options.map((o) => {
       const on = o.id === value;
-      return h_flex().id(`${id}-${o.id}`).h(26).px(10).gap(6).items_center().justify_center().rounded(6)
+      return h_flex().id(`${id}-${o.id}`).h(26).px(10).gap(6).items_center().justify_center().rounded(8)
         .when(fill, (e) => e.flex_1())
-        .text_size(12).font_weight(600).whitespace_nowrap().cursor_pointer()
-        .when(on, (e) => e.bg(c.float).border(1).border_color(warm === o.id ? A(c.champagne, 0.22) : c.w(0.06)).text_color(c.fg))
-        .when(!on, (e) => e.text_color(c.fg3).hover((s) => s.text_color(c.fg2)))
+        .text_size(12).font_weight(500).whitespace_nowrap().cursor_pointer()
+        .when(on, (e) => e.bg(c.raised).border(1).border_color(c.w(0.08)).text_color(c.fg))
+        .when(!on, (e) => e.border(1).border_color(A(c.side, 0)).text_color(c.fg3).hover((s) => s.bg(c.w(0.04)).text_color(c.fg2)).active((s) => s.bg(c.w(0.07))))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => onChange(o.id, cx))
         .when(Boolean(o.icon), (e) => e.child(o.icon))
@@ -117,13 +125,13 @@ export function segmented(c, id, options, value, onChange, { warm = null, fill =
 }
 
 export const sectionTitle = (c, text, action) => h_flex().min_h(24).items_center().justify_between().gap(8)
-  .child(div().text_size(12).font_weight(700).text_color(c.fg2).child(text))
+  .child(div().text_size(12).font_weight(500).text_color(c.fg2).child(text))
   .when(Boolean(action), (e) => e.child(action));
 
 export function meter(c, pct, color, ticks = []) {
   const p = Math.max(0, Math.min(100, pct));
-  return div().relative().w_full().h(3).rounded_full().bg(c.w(0.07))
-    .child(div().absolute().left(0).top(0).h(3).rounded_full().bg(color).w(`${p}%`).when(!lite(), (e) => e.transition("width", 500)))
+  return div().relative().w_full().h(4).rounded_full().bg(c.w(0.07))
+    .child(div().absolute().left(0).top(0).h(4).rounded_full().bg(color).w(`${p}%`).when(!lite(), (e) => e.transition("width", 500)))
     .children(ticks.map((t) => div().absolute().top(-2).h(7).w(1).bg(c.w(0.15)).left(`${t}%`)));
 }
 
@@ -134,27 +142,27 @@ export function skeleton(c, lines = 3) {
 
 export function emptyState(c, icon, title, body, action) {
   return v_flex().items_center().px(32)
-    .child(div().size(44).flex().items_center().justify_center().rounded(12).border(1).border_color(c.lineSoft).bg(c.surface).text_color(c.fg3).child(icon))
-    .child(div().mt(16).font_family(F.display).text_size(15).font_weight(600).text_color(c.fg).child(title))
-    .child(div().mt(6).max_w(380).text_center().text_size(13).line_height(1.55).text_color(c.fg3).child(body))
+    .child(div().size(40).flex().items_center().justify_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.surface).text_color(c.fg3).child(icon))
+    .child(div().mt(16).text_size(15).font_weight(500).text_color(c.fg).child(title))
+    .child(div().mt(8).max_w(380).text_center().text_size(13).line_height(1.55).text_color(c.fg2).child(body))
     .when(Boolean(action), (e) => e.child(div().mt(16).child(action)));
 }
 
 /** Label/value row of a Figma <dl>. */
-export const dlRow = (c, label, value) => h_flex().items_center().justify_between().gap(12).text_size(12.5)
+export const dlRow = (c, label, value) => h_flex().items_center().justify_between().gap(12).text_size(13)
   .child(div().flex_none().text_color(c.fg3).child(label))
   .child(h_flex().min_w(0).gap(6).items_center().text_color(c.fg2).children([].concat(value)));
 
 export const stat = (c, label, value) => v_flex()
-  .child(div().text_size(11).font_weight(700).text_color(c.fg3).child(label))
-  .child(h_flex().mt(2).gap(4).font_family(F.mono).text_size(13).text_color(c.fg).children([].concat(value)));
+  .child(div().text_size(11.5).text_color(c.fg3).child(label))
+  .child(h_flex().mt(4).gap(4).font_family(F.mono).text_size(13).text_color(c.fg).children([].concat(value)));
 
 export const plusMinus = (c, add, del, size = 11.5) => h_flex().gap(6).flex_none().font_family(F.mono).text_size(size)
   .when(add > 0, (e) => e.child(div().text_color(c.success).child(`+${add}`)))
   .when(del > 0, (e) => e.child(div().text_color(c.error).child(`−${del}`)));
 
 export function card(c, children, { pad = 16, radius = 12, bg = null, border = null } = {}) {
-  return v_flex().relative().rounded(radius).border(1).border_color(border ?? c.lineSoft).bg(bg ?? A(c.surface, 0.6)).p(pad).children([].concat(children));
+  return v_flex().relative().rounded(radius).border(1).border_color(border ?? c.lineSoft).bg(bg ?? c.surface).p(pad).children([].concat(children));
 }
 
 // ── Code ──────────────────────────────────────────────────────────────────────

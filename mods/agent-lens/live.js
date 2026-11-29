@@ -270,11 +270,11 @@ export class Live {
     const files = this.attach[v.address] ?? [];
     if (!files.length) return null;
     return h_flex().flex_wrap().gap(6).px(10).pt(8)
-      .children(files.map((f, i) => h_flex().id(`lens-att-${i}`).h(26).pl(8).pr(4).gap(6).items_center().rounded(7).max_w(260)
+      .children(files.map((f, i) => h_flex().id(`lens-att-${i}`).h(26).pl(8).pr(4).gap(6).items_center().rounded(8).max_w(260)
         .border(1).border_color(c.lineSoft).bg(c.w(0.04)).text_size(12).text_color(c.fg2).tooltip(f.path)
         .child(ic(f.image ? "image" : "file-text", 13, f.image ? c.cyan : c.fg3))
         .child(div().min_w(0).truncate().child(f.name))
-        .child(div().id(`lens-att-x-${i}`).size(18).flex_none().rounded(5).flex().items_center().justify_center().cursor_pointer()
+        .child(div().id(`lens-att-x-${i}`).size(18).flex_none().rounded(4).flex().items_center().justify_center().cursor_pointer()
           .hover((s) => s.bg(c.w(0.08))).on_mouse_down("left", stop)
           .on_click((_e, cx) => { this.attach[v.address] = files.filter((x) => x !== f); cx.notify(); })
           .child(ic("x", 11, c.fg3)))));
@@ -355,10 +355,10 @@ export class Live {
         .child(all.length ? "No matching command. Enter sends it to the agent as typed." : `${v.agent?.program?.name ?? "This agent"}'s commands aren't known here. Enter sends it as typed.`);
     }
     return v_flex().px(6).py(6).border_b(1).border_color(c.lineSoft)
-      .children(hits.map((x, i) => h_flex().id(`lens-cmd-${i}`).h(28).px(8).gap(12).items_center().rounded(7).cursor_pointer()
+      .children(hits.map((x, i) => h_flex().id(`lens-cmd-${i}`).h(28).px(8).gap(12).items_center().rounded(8).cursor_pointer()
         .bg(i === this.slashSel ? c.w(0.06) : A(c.surface, 0)).hover((s) => s.bg(c.w(0.05)))
         .on_mouse_down("left", stop).on_click((_e, cx) => this.fillCommand(x.name, cx))
-        .child(div().flex_none().font_family(F.mono).text_size(12.5).text_color(i === this.slashSel ? c.pink : c.fg).child(`/${x.name}`))
+        .child(div().flex_none().font_family(F.mono).text_size(13).text_color(i === this.slashSel ? c.pink : c.fg).child(`/${x.name}`))
         .child(div().min_w(0).truncate().text_size(12).text_color(c.fg3).child(x.desc))))
       .child(div().px(8).pt(4).text_size(11).text_color(A(c.fg3, 0.8)).child("Tab or click to complete · Enter sends · ↑ ↓ choose"));
   }
@@ -378,7 +378,7 @@ export class Live {
     return h_flex().gap(4).items_center().flex_none().children(v.ps.map((p) => {
       const on = p.pane === v.pane?.pane;
       const a = ag.find((x) => x.pane === p.pane);
-      return h_flex().id(`pp-${p.pane}`).h(24).px(8).gap(6).items_center().rounded(6).font_family(F.sans).text_size(11.5).font_weight(600).cursor_pointer()
+      return h_flex().id(`pp-${p.pane}`).h(24).px(8).gap(6).items_center().rounded(6).font_family(F.sans).text_size(11.5).font_weight(500).cursor_pointer()
         .bg(on ? c.float : A(c.term, 0)).border(1).border_color(on ? c.w(0.06) : A(c.term, 0)).text_color(on ? c.fg : c.fg3)
         .hover((s) => s.text_color(c.fg2))
         .on_click((_e, cx) => { this.choice[v.ctx.tab.id] = p.pane; this.screen = null; this.count = -1; run("pane.focus", { pane: p.pane }); this.poll(cx); cx.notify(); })
@@ -394,9 +394,9 @@ export class Live {
     const name = activeContext().agent?.program?.name ?? "the agent";
     return v_flex().w_full().p(6).bg(c.float)
       .child(v_flex().px(8).pt(4).pb(6)
-        .child(div().text_size(12).font_weight(700).text_color(c.fg2).child("Quick actions"))
+        .child(div().text_size(12).font_weight(600).text_color(c.fg2).child("Quick actions"))
         .child(div().text_size(11.5).text_color(c.fg3).child(`Fills the composer for ${name}. Nothing runs until you send.`)))
-      .children(QUICK_ACTIONS.map((q) => h_flex().id(`qa-${q.id}`).gap(10).px(8).py(7).rounded(7).items_center().text_size(13).font_weight(500).text_color(c.fg2).cursor_pointer()
+      .children(QUICK_ACTIONS.map((q) => h_flex().id(`qa-${q.id}`).gap(10).px(8).py(7).rounded(8).items_center().text_size(13).font_weight(500).text_color(c.fg2).cursor_pointer()
         .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
         .on_click(() => { setShared("lens.composerFill", { text: q.prompt, at: Date.now() }); closeOverlay(props().overlay); })
         .child(ic(q.icon, 14, c.fg3)).child(div().flex_1().child(q.label))));
@@ -455,7 +455,7 @@ export class Live {
   noTerminal(c, ctx) {
     return v_flex().size_full().bg(c.term).items_center().justify_center().gap(14)
       .child(div().size(44).rounded(12).border(1).border_color(c.lineSoft).bg(c.surface).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)))
-      .child(div().font_family(F.display).text_size(15).font_weight(600).text_color(c.fg).child(ctx.tab ? "No terminal in this tab" : "No space open"))
+      .child(div().text_size(15).font_weight(500).text_color(c.fg).child(ctx.tab ? "No terminal in this tab" : "No space open"))
       .child(div().max_w(420).text_center().text_size(13).line_height(1.55).text_color(c.fg3).child("Start an agent or a shell with +."))
       .child(button(c, "lens-new-session", "secondary", [ic("plus", 13), "New session"], () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })));
   }
@@ -481,7 +481,7 @@ export class Live {
       : /^\s*\S*[$%❯➜#]\s/.test(l) ? c.fg : c.fg2;
     const head = h_flex().mb(16).gap(8).items_center().font_family(F.mono).text_size(11.5).text_color(c.fg3)
       .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 13, c.pink))
-      .child(div().flex_none().font_family(F.sans).text_size(12.5).font_weight(600).text_color(c.fg2).child(prog))
+      .child(div().flex_none().font_family(F.sans).text_size(13).font_weight(500).text_color(c.fg2).child(prog))
       .when(Boolean(st), (e) => e.child(dot(st.color, st.pulse)).child(div().flex_none().font_family(F.sans).text_size(12).text_color(st.color).child(st.label)))
       .child(ic("folder-git-2", 12).ml(8)).child(div().min_w(0).truncate().child((v.pane?.cwd ?? v.ctx.cwd ?? "").replace(/^\/Users\/[^/]+/, "~")))
       .when(Boolean(v.pane?.branch), (e) => e.child(ic("git-branch", 12).ml(8)).child(div().flex_none().child(v.pane.branch)))
@@ -493,7 +493,7 @@ export class Live {
     if (sig !== this.shellSig) { this.shellSig = sig; if (this.atEnd) this.scroll.scroll_to_item(items.length - 1); }
     const blocked = v.agent?.status === "blocked";
     return this.keyRoot(v_flex().id("root").size_full().bg(c.term))
-      .child(v_flex().id("lens-shell-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).font_family(F.mono).text_size(12.5).line_height(1.6)
+      .child(v_flex().id("lens-shell-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).font_family(F.mono).text_size(13).line_height(1.6)
         .on_scroll_wheel((_e, cx) => {
           const o = this.scroll.offset(), vs = this.scroll.viewport_size(), s = this.scroll.content_size();
           this.atEnd = o.y + vs.height >= s.height - 60;
@@ -513,14 +513,14 @@ export class Live {
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
         .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
-          .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(12.5).font_weight(600).text_color(c.fg2)
+          .child(h_flex().h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(13).font_weight(500).text_color(c.fg2)
             .child(agentGlyph(c, v.agent?.program ?? v.pane?.program, 14, c.pink)).child(prog))
           .child(div().id("lens-cmd").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
             .child(Input.new(this.input).w_full().h_full().font_family(F.mono).text_size(13).text_color(c.fg)))
 .child(iconButton(c, "lens-attach", "paperclip", (_e, cx) => this.pickAttachments(cx), { label: "Attach files (or drop them here, or paste an image with ⌘V)", size: 32, iconSize: 15 }))
           .child(div().id("lens-run").size(32).flex_none().rounded(8).flex().items_center().justify_center()
-            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#2a0f1c") : c.fg3)
-            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.88))))
+            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#0b1430") : c.fg3)
+            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.9))).active((s) => s.bg(A(c.pink, 0.78))))
             .tooltip(shell ? "Run (types it and presses Enter)" : "Send (types it and presses Enter)")
             .on_mouse_down("left", stop).on_click((_e, cx) => this.send(cx))
             .child(ic("arrow-up", 15))))
@@ -533,7 +533,7 @@ export class Live {
 
   choiceList(c, ch) {
     return v_flex().gap(8).mx(-12).px(12).py(10).rounded(10).bg(A(c.warning, 0.05)).border(1).border_color(A(c.warning, 0.15))
-      .when(Boolean(ch.question), (x) => x.child(div().font_family(F.mono).text_size(12.5).line_height(1.6).text_color(c.fg).child(ch.question)))
+      .when(Boolean(ch.question), (x) => x.child(div().font_family(F.mono).text_size(13).line_height(1.6).text_color(c.fg).child(ch.question)))
       .child(v_flex().w(560).max_w_full().rounded(10).border(1).border_color(c.lineSoft).py(4)
         .children(ch.options.map((o) => h_flex().id(`opt-${o.key}`).px(12).py(4).items_center().font_family(F.sans).text_size(13).cursor_pointer()
           .bg(o.selected ? A(c.warning, 0.07) : A(c.term, 0)).text_color(o.selected ? c.fg : c.fg2)
@@ -553,7 +553,7 @@ export class Live {
       .when(Boolean(ctx.branch), (e) => e.child(ic("git-branch", 12).ml(8)).child(div().flex_none().child(ctx.branch)))
       .when(Boolean(started), (e) => e.child(div().text_color(A(c.fg3, 0.5)).child("·")).child(div().flex_none().child(`started ${started.toTimeString().slice(0, 5)} on ${ctx.on ?? "this computer"}`)))
       .child(div().ml_auto().flex_none().child(this.panePicker(c, v) ?? div()))
-      .child(h_flex().id("lens-to-terminal").ml(8).h(24).px(8).gap(6).items_center().rounded(6).flex_none().font_family(F.sans).text_size(11.5).font_weight(600)
+      .child(h_flex().id("lens-to-terminal").ml(8).h(24).px(8).gap(6).items_center().rounded(6).flex_none().font_family(F.sans).text_size(11.5).font_weight(500)
         .text_color(c.fg3).cursor_pointer().hover((s) => s.bg(c.w(0.05)).text_color(c.fg2)).on_mouse_down("left", stop)
         .tooltip("Show the real terminal (back to this view with Rich view in the mode bar)")
         .on_click(() => showTerminalFor(v.address, null, true)).child(ic("square-terminal", 12)).child("Terminal"));
@@ -570,7 +570,7 @@ export class Live {
     const shown = groups.slice(-this.limit);
     const out = [];
     if (groups.length > shown.length) {
-      out.push(div().id("lens-earlier").mb(12).text_size(12).font_weight(600).text_color(c.fg3).cursor_pointer().hover((s) => s.text_color(c.fg2))
+      out.push(div().id("lens-earlier").mb(12).text_size(12).font_weight(500).text_color(c.fg3).cursor_pointer().hover((s) => s.text_color(c.fg2))
         .on_click((_e, cx) => { this.limit += 30; cx.notify(); }).child(`Show ${Math.min(30, groups.length - shown.length)} earlier steps`));
     }
     let lastPlan = -1;
@@ -594,9 +594,9 @@ export class Live {
 
   prompt(c, e) {
     return h_flex().mx(-12).px(12).py(10).rounded(10).bg(A(c.surface, 0.8)).border(1).border_color(c.w(0.04)).items_start()
-      .child(div().w(28).flex_none().pt(16).font_family(F.mono).text_size(15).font_weight(600).text_color(c.pink).child("›"))
+      .child(div().w(28).flex_none().pt(16).font_family(F.mono).text_size(15).font_weight(500).text_color(c.pink).child("›"))
       .child(v_flex().flex_1().min_w(0)
-        .child(h_flex().gap(8).text_size(11).font_weight(700).text_color(c.fg3).child("You").child(div().font_family(F.mono).font_weight(400).child(clock(e.time))))
+        .child(h_flex().gap(8).text_size(11).font_weight(600).text_color(c.fg3).child("You").child(div().font_family(F.mono).font_weight(400).child(clock(e.time))))
         .child(div().mt(2).text_size(14).line_height(1.57).text_color(c.fg).child((e.body ?? "").length > 1600 ? e.body.slice(0, 1600) + "…" : e.body)));
   }
 
@@ -617,10 +617,10 @@ export class Live {
     const running = g.items.some((x) => x.status === "running");
     const label = g.items.length === 1 ? (g.items[0].detail ? splitPath(g.items[0].detail).name : g.items[0].title) : `${g.items.length} files`;
     const verb = g.items.every((x) => x.tool === "Read") ? "Read" : g.items.length === 1 ? (g.items[0].tool === "Grep" ? "Search" : g.items[0].tool === "Glob" ? "Find" : g.items[0].tool) : "Read";
-    return v_flex().font_family(F.mono).text_size(12.5).line_height(1.75)
+    return v_flex().font_family(F.mono).text_size(13).line_height(1.75)
       .child(h_flex().id(`rg-${g.id}`).items_center().cursor_pointer()
         .on_click((_e, cx) => { open ? this.open.delete(g.id) : this.open.add(g.id); cx.notify(); })
-        .child(div().w(28).flex_none().text_size(9).text_color(running ? c.coral : c.success).child("●"))
+        .child(div().w(28).flex_none().text_size(9).text_color(running ? c.cyan : c.success).child("●"))
         .child(div().font_weight(500).text_color(c.fg).child(verb))
         .child(div().ml(10).min_w(0).truncate().text_color(c.cyan).child(g.items.length === 1 && !g.items[0].detail ? g.items[0].title.replace(/^\S+\s/, "") : label))
         .child(ic(open ? "chevron-down" : "chevron-right", 13, c.fg3).ml(6)))
@@ -662,14 +662,14 @@ export class Live {
       .child(h_flex().min_w(0).font_family(F.mono).text_size(12)
         .when(Boolean(dir), (x) => x.child(div().min_w(0).truncate().text_color(c.fg3).child(`${dir}/`)))
         .child(div().flex_none().text_color(c.fg).child(name)))
-      .child(div().flex_none().text_size(11.5).font_weight(600).text_color(c.fg3).child(e.created ? "Created" : "Updated"))
+      .child(div().flex_none().text_size(11.5).font_weight(500).text_color(c.fg3).child(e.created ? "Created" : "Updated"))
       .child(h_flex().flex_none().gap(6).font_family(F.mono).text_size(11.5)
         .when(add > 0, (x) => x.child(div().text_color(c.success).child(`+${add}`)))
         .when(del > 0, (x) => x.child(div().text_color(c.error).child(`−${del}`))))
       .when(e.status === "error", (x) => x.child(badge(c, c.error, "Failed")))
       .child(h_flex().ml_auto().gap(2).items_center()
-        .child(h_flex().id(`ex-${e.id}`).h(24).px(8).mr(4).gap(6).items_center().rounded(6).text_size(11.5).font_weight(600).text_color(A(c.champagne, 0.9)).cursor_pointer()
-          .hover((s) => s.bg(A(c.champagne, 0.08)).text_color(c.champagne))
+        .child(h_flex().id(`ex-${e.id}`).h(24).px(8).mr(4).gap(6).items_center().rounded(6).text_size(11.5).font_weight(500).text_color(c.fg2).cursor_pointer()
+          .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
           .tooltip("Explain this edit (runs Claude, read-only)")
           .on_click((_e, cx) => ai.ask(key, { prompt: ai.codeActionPrompt("explain", { path: rel ?? path, startLine: start ?? 1, endLine: (start ?? 1) + Math.max(0, add - 1), code: (e.after ?? "").slice(0, 12000), level: level() }) + (e.before ? `\n\nIt replaced this code:\n\`\`\`\n${e.before.slice(0, 6000)}\n\`\`\`` : ""), cwd: S.root ?? activeContext().cwd, on: S.on }, cx))
           .child(ic("lightbulb", 12)).child("Explain"))
@@ -693,16 +693,16 @@ export class Live {
         .child(header)
         .when(open, (x) => x.child(body)
           .when(!full, (y) => y.child(h_flex().id(`more-${e.id}`).py(6).gap(6).justify_center().items_center().border_t(1).border_color(c.lineSoft)
-            .text_size(12).font_weight(600).text_color(c.fg3).cursor_pointer().hover((s) => s.bg(c.w(0.02)).text_color(c.fg2))
+            .text_size(12).font_weight(500).text_color(c.fg3).cursor_pointer().hover((s) => s.bg(c.w(0.02)).text_color(c.fg2))
             .on_click((_e, cx) => { this.full.add(e.id); cx.notify(); })
             .child(ic("chevron-down", 13)).child(`Show ${rows.length - PREVIEW} more lines`)))))
-      .when(Boolean(ans), (x) => x.child(v_flex().rounded(10).border(1).border_color(A(c.champagne, 0.15)).bg(A(c.surface, 0.8)).p(14)
-        .child(h_flex().gap(8).items_center().child(ic("lightbulb", 13, c.champagne)).child(div().text_size(13).font_weight(600).text_color(c.fg).child(`Explain ${name}`))
+      .when(Boolean(ans), (x) => x.child(v_flex().rounded(10).border(1).border_color(c.line).bg(A(c.surface, 0.8)).p(14)
+        .child(h_flex().gap(8).items_center().child(ic("lightbulb", 14, c.fg3)).child(div().text_size(13).font_weight(500).text_color(c.fg).child(`Explain ${name}`))
           .child(div().ml_auto().child(ans.status === "done" ? aiBadge(c) : div()))
           .child(iconButton(c, `exx-${e.id}`, "x", (_e, cx) => { ai.forget(key); cx.notify(); }, { label: "Dismiss", size: 22, iconSize: 12 })))
         .child(div().mt(8)
           .when(ans.status === "loading", (y) => y.child(skeleton(c, 3)))
-          .when(ans.status === "error", (y) => y.child(div().text_size(12.5).text_color(c.error).child(ans.text)))
+          .when(ans.status === "error", (y) => y.child(div().text_size(13).text_color(c.error).child(ans.text)))
           .when(ans.status === "done", (y) => y.child(div().text_size(13).line_height(1.6).text_color(c.fg2).child(TextView.markdown(`lens-exans-${e.id}`, ans.text)))))));
   }
 
@@ -720,18 +720,18 @@ export class Live {
 
   command(c, e) {
     const open = this.open.has(e.id);
-    const tone = e.status === "running" ? c.coral : e.status === "error" ? c.error : c.success;
+    const tone = e.status === "running" ? c.cyan : e.status === "error" ? c.error : c.success;
     const icon = e.status === "error" ? "circle-x" : "circle-check";
     const summary = e.status === "running" ? "Running…" : e.status === "error" ? `Failed${e.exit != null ? ` · exit ${e.exit}` : ""}` : e.exit != null && e.exit !== 0 ? `exit ${e.exit}` : "Done";
     const first = (e.cmd ?? "").split("\n")[0];
-    return v_flex().font_family(F.mono).text_size(12.5).line_height(1.75)
+    return v_flex().font_family(F.mono).text_size(13).line_height(1.75)
       .when(e.status === "error", (x) => x.mx(-12).px(12).py(6).rounded(10).bg(A(c.error, 0.045)).border(1).border_color(A(c.error, 0.15)))
       .child(h_flex().id(`cmd-${e.id}`).w_full().items_center().cursor_pointer()
         .on_click((_e, cx) => { this.open.has(e.id) ? this.open.delete(e.id) : this.open.add(e.id); cx.notify(); })
         .child(div().w(28).flex_none().child(e.status === "running" ? spinner(c) : ic(icon, 14, tone)))
         .child(div().flex_none().text_color(c.fg3).child(e.tool === "Slash" ? "›" : "$"))
         .child(div().ml(8).min_w(0).truncate().text_color(c.fg).tooltip(e.title ?? "").child(first.length > 140 ? first.slice(0, 140) + "…" : first))
-        .child(div().ml(12).flex_none().font_family(F.sans).text_size(12.5).font_weight(600).text_color(tone).child(summary))
+        .child(div().ml(12).flex_none().font_family(F.sans).text_size(13).font_weight(500).text_color(tone).child(summary))
         .when(e.duration != null, (x) => x.child(div().ml(8).flex_none().text_size(11.5).text_color(c.fg3).child(dur(e.duration))))
         .child(div().ml_auto().flex_none().child(ic(open ? "chevron-down" : "chevron-right", 13, c.fg3))))
       .when(open, (x) => x.child(v_flex().id(`out-${e.id}`).ml(28).mt(4).pl(14).border_l(1).border_color(c.line).max_h(360).overflow_y_scrollbar()
@@ -745,15 +745,15 @@ export class Live {
     return h_flex().items_start()
       .child(this.glyph(c, a))
       .child(v_flex().flex_1().gap(4)
-        .child(div().text_size(13).font_weight(600).text_color(c.fg2).child("Plan"))
-        .children(todos.map((t) => h_flex().gap(10).items_center().text_size(13.5).line_height(1.55)
+        .child(div().text_size(13).font_weight(500).text_color(c.fg2).child("Plan"))
+        .children(todos.map((t) => h_flex().gap(10).items_center().text_size(14).line_height(1.55)
           .child(h_flex().w(14).flex_none().justify_center().child(t.status === "completed" ? ic("circle-check", 14, c.success) : t.status === "in_progress" ? spinner(c) : ic("circle", 14, A(c.fg3, 0.6))))
           .child(div().text_color(t.status === "completed" ? c.fg2 : t.status === "in_progress" ? c.fg : c.fg3).child(t.status === "in_progress" ? t.activeForm ?? t.content : t.content)))));
   }
 
   workingLine(c, scr, d) {
     const w = scr?.working;
-    return h_flex().mt(16).items_center().font_family(F.mono).text_size(12.5)
+    return h_flex().mt(16).items_center().font_family(F.mono).text_size(13)
       .child(div().w(28).flex_none().child(spinner(c)))
       .child(breathe(div().text_color(c.fg)).child(w?.text ?? "Working…"))
       .when(Boolean(w?.meta), (x) => x.child(div().ml(12).text_color(c.fg3).child(`(${w.meta})`)))
@@ -768,11 +768,11 @@ export class Live {
     return v_flex().mt(16).mx(-12).px(12).py(12).rounded(10).bg(A(c.cyan, 0.05)).border(1).border_color(A(c.cyan, 0.18)).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(ic("square-terminal", 14, c.cyan))
-        .child(div().text_size(13.5).font_weight(600).text_color(c.cyan).child(`${name} has a menu open in its terminal`))
+        .child(div().text_size(14).font_weight(500).text_color(c.cyan).child(`${name} has a menu open in its terminal`))
         .child(h_flex().ml_auto().gap(8).items_center()
           .child(this.keyRow(c, [["↑", "up"], ["↓", "down"], ["Enter", "enter"], ["Esc", "esc"]]))
           .child(button(c, "lens-open-panel", "secondary", [ic("square-terminal", 13), "Open terminal"], () => showTerminalFor(v.address, () => sessionMoved(v.address))))))
-      .child(div().text_size(12.5).text_color(c.fg3).child("Pickers like /resume or /config are drawn by the agent itself. Open its terminal to use it; this view comes back when it closes."));
+      .child(div().text_size(13).text_color(c.fg3).child("Pickers like /resume or /config are drawn by the agent itself. Open its terminal to use it; this view comes back when it closes."));
   }
 
   needsInput(c, scr, a) {
@@ -780,9 +780,9 @@ export class Live {
     return v_flex().mt(16).mx(-12).px(12).py(12).rounded(10).bg(A(c.warning, 0.05)).border(1).border_color(A(c.warning, 0.15)).gap(10)
       .child(h_flex().gap(8).items_center()
         .child(ic("triangle-alert", 14, c.warning))
-        .child(div().text_size(13.5).font_weight(600).text_color(c.warning).child(`${a.program?.name ?? "The agent"} needs your input`))
+        .child(div().text_size(14).font_weight(500).text_color(c.warning).child(`${a.program?.name ?? "The agent"} needs your input`))
         .child(div().ml_auto().child(this.keyRow(c, [["↑", "up"], ["↓", "down"], ["Enter", "enter"], ["Esc", "esc"]]))))
-      .when(Boolean(ch?.question), (x) => x.child(div().font_family(F.mono).text_size(12.5).line_height(1.6).text_color(c.fg).child(ch.question)))
+      .when(Boolean(ch?.question), (x) => x.child(div().font_family(F.mono).text_size(13).line_height(1.6).text_color(c.fg).child(ch.question)))
       .when(Boolean(ch), (x) => x.child(v_flex().w(520).max_w_full().rounded(10).border(1).border_color(c.lineSoft).py(4)
         .children(ch.options.map((o) => h_flex().id(`opt-${o.key}`).px(12).py(4).items_center().text_size(13).cursor_pointer()
           .bg(o.selected ? A(c.warning, 0.07) : A(c.term, 0)).text_color(o.selected ? c.fg : c.fg2)
@@ -803,9 +803,9 @@ export class Live {
     const failed = last?.status === "error";
     return h_flex().mt(16).items_center().gap(0)
       .child(div().w(28).flex_none().child(ic(failed ? "circle-x" : "circle-check", 15, failed ? c.error : c.success)))
-      .child(div().text_size(13.5).font_weight(600).text_color(failed ? c.error : c.success).child(failed ? "Stopped after an error" : `Turn complete${n ? ` · ${n} file${n === 1 ? "" : "s"} changed` : ""}`))
-      .when(n > 0, (x) => x.child(h_flex().id("lens-understand-built").ml(12).h(24).px(10).gap(6).items_center().rounded_full().border(1).border_color(A(c.champagne, 0.25)).bg(A(c.champagne, 0.06))
-        .text_size(12).font_weight(600).text_color(c.champagne).cursor_pointer().hover((s) => s.bg(A(c.champagne, 0.12)))
+      .child(div().text_size(14).font_weight(500).text_color(failed ? c.error : c.success).child(failed ? "Stopped after an error" : `Turn complete${n ? ` · ${n} file${n === 1 ? "" : "s"} changed` : ""}`))
+      .when(n > 0, (x) => x.child(h_flex().id("lens-understand-built").ml(12).h(24).px(10).gap(6).items_center().rounded_full().border(1).border_color(c.line).bg(c.w(0.05))
+        .text_size(12).font_weight(500).text_color(c.fg).cursor_pointer().hover((s) => s.bg(c.w(0.05)))
         .on_click(() => setMode("understand")).child(ic("lightbulb", 12)).child("Understand what was built")));
   }
 
@@ -822,7 +822,7 @@ export class Live {
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
         .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
-          .child(h_flex().id("lens-agent-chip").h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(12.5).font_weight(600).text_color(c.fg2)
+          .child(h_flex().id("lens-agent-chip").h(32).flex_none().px(10).gap(8).items_center().rounded(8).bg(c.w(0.04)).text_size(13).font_weight(500).text_color(c.fg2)
             .tooltip(`Messages go to this ${a.program?.name ?? "agent"} session`).on_mouse_down("left", stop)
             .child(agentGlyph(c, a.program, 14, c.pink))
             .child(a.program?.name ?? "Agent")
@@ -830,13 +830,13 @@ export class Live {
           .child(div().id("lens-msg").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
             .child(Input.new(this.input).w_full().h_full().font_family(F.mono).text_size(13).text_color(c.fg)))
 .child(iconButton(c, "lens-attach", "paperclip", (_e, cx) => this.pickAttachments(cx), { label: "Attach files (or drop them here, or paste an image with ⌘V)", size: 32, iconSize: 15 }))
-          .child(h_flex().id("lens-actions").h(32).px(10).gap(6).items_center().rounded(8).text_size(12.5).font_weight(600).text_color(c.fg3).cursor_pointer()
+          .child(h_flex().id("lens-actions").h(32).px(10).gap(6).items_center().rounded(8).text_size(13).font_weight(500).text_color(c.fg3).cursor_pointer()
             .hover((s) => s.bg(c.w(0.05)).text_color(c.fg2)).on_mouse_down("left", stop).on_click(() => this.actions())
             .tooltip("Quick actions: fill the composer with a ready prompt")
-            .child(ic("sparkles", 14)).child("Actions"))
+            .child(ic("list-checks", 14)).child("Actions"))
           .child(div().id("lens-send").size(32).flex_none().rounded(8).flex().items_center().justify_center()
-            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#2a0f1c") : c.fg3)
-            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.88))))
+            .bg(has ? c.pink : c.w(0.04)).text_color(has ? (c.t.accent_foreground ?? "#0b1430") : c.fg3)
+            .when(has, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.pink, 0.9))).active((s) => s.bg(A(c.pink, 0.78))))
             .tooltip(`Send to ${a.program?.name ?? "the agent"} (types it into its terminal)`)
             .on_mouse_down("left", stop).on_click((_e, cx) => this.send(cx))
             .child(ic("arrow-up", 15))))
@@ -884,13 +884,13 @@ export class Live {
   dropdown(c, v, key, title, items, value, onPick, disabled) {
     const open = this.menuOpen === key && !disabled;
     const busy = this.switching?.address === v.address && this.switching.what === key;
-    const trigger = h_flex().id(`lens-dd-${key}`).h(26).px(8).gap(6).items_center().rounded(7).flex_none()
+    const trigger = h_flex().id(`lens-dd-${key}`).h(26).px(8).gap(6).items_center().rounded(8).flex_none()
       .text_size(12).bg(open ? c.w(0.06) : A(c.surface, 0))
       .when(!disabled, (x) => x.cursor_pointer().hover((s) => s.bg(c.w(0.05))))
       .when(Boolean(disabled), (x) => x.opacity(0.55).tooltip(disabled))
       .when(!disabled, (x) => x.tooltip(`${title}: change it in ${v.agent?.program?.name ?? "the agent"}`))
       .child(div().text_color(A(c.fg3, 0.85)).font_weight(500).child(title))
-      .child(busy ? spinner(c, c.pink) : div().max_w(150).truncate().font_weight(600).text_color(open ? c.fg : c.fg2).child(value?.label ?? "—"))
+      .child(busy ? spinner(c, c.pink) : div().max_w(150).truncate().font_weight(500).text_color(open ? c.fg : c.fg2).child(value?.label ?? "—"))
       .child(ic("chevron-down", 11, c.fg3));
     if (disabled || !items.length) return trigger;
     const rows = [];
@@ -898,14 +898,14 @@ export class Live {
     for (const it of items) {
       if (it.group && it.group !== group) {
         group = it.group;
-        rows.push(div().px(8).pt(rows.length ? 8 : 2).pb(2).text_size(10.5).font_weight(700).text_color(A(c.fg3, 0.8)).child(group.toUpperCase()));
+        rows.push(div().px(8).pt(rows.length ? 8 : 2).pb(2).text_size(10.5).font_weight(600).text_color(A(c.fg3, 0.8)).child(group.toUpperCase()));
       }
       const on = value?.id === it.id || (!value?.id && value?.label === it.label);
-      rows.push(h_flex().id(`lens-dd-${key}-${it.id}`).gap(10).px(8).py(6).rounded(7).items_center().cursor_pointer()
+      rows.push(h_flex().id(`lens-dd-${key}-${it.id}`).gap(10).px(8).py(6).rounded(8).items_center().cursor_pointer()
         .hover((s) => s.bg(c.w(0.05)))
         .on_click((_e, cx) => { this.menuOpen = null; if (!on) onPick(it, cx); cx.notify(); })
         .child(v_flex().flex_1().min_w(0)
-          .child(div().text_size(12.5).font_weight(600).text_color(on ? c.fg : c.fg2).child(it.label))
+          .child(div().text_size(13).font_weight(500).text_color(on ? c.fg : c.fg2).child(it.label))
           .when(Boolean(it.hint), (x) => x.child(div().text_size(11).text_color(c.fg3).truncate().child(it.hint))))
         .child(on ? ic("check", 13, c.pink) : div().w(13).flex_none()));
     }

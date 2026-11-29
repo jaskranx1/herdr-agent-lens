@@ -110,13 +110,13 @@ export class Header {
       const program = lead?.program;
       const name = label(tab, lead);
       const on = tab.active;
-      const glyph = agentGlyph(c, program, 13, on ? c.pink : c.fg3);
-      return h_flex().id(`tab-${tab.id}`).relative().h(32).pl(10).pr(on ? 28 : 10).gap(8).rounded(8).items_center().flex_none()
-        .text_size(12.5).font_weight(600)
+      const glyph = agentGlyph(c, program, 14, on ? c.fg2 : c.fg3);
+      return h_flex().id(`tab-${tab.id}`).relative().h(32).pl(12).pr(on ? 32 : 12).gap(8).rounded(8).items_center().flex_none()
+        .text_size(13).font_weight(500)
         .when(i <= active, el => el.on_size_change((_size, cx) => { this.scroll.scroll_to_item(active); cx.notify(); }))
-        .border(1).border_color(on ? c.w(0.05) : A(c.side, 0))
+        .border(1).border_color(on ? c.w(0.08) : A(c.side, 0))
         .when(on, el => el.bg(c.raised).text_color(c.fg))
-        .when(!on, el => el.text_color(c.fg3).hover(s => s.bg(c.w(0.035)).text_color(c.fg2)))
+        .when(!on, el => el.text_color(c.fg3).hover(s => s.bg(c.w(0.04)).text_color(c.fg2)).active(s => s.bg(c.w(0.07))))
         .on_mouse_down("left", (e, cx) => { cx.stop_propagation(); this.pressed = i; if (e.click_count === 2) run("tab.rename", { id: tab.id }); })
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
@@ -129,8 +129,8 @@ export class Header {
         .when(tab.status === "working", el => el.child(dot(c.cyan, on)))
         .when(tab.status === "blocked", el => el.child(dot(c.warning)))
         .when(tab.status === "done", el => el.child(dot(c.success)))
-        .when(on, el => el.child(div().id(`close-${tab.id}`).absolute().right(6).size(18).rounded(5).flex().items_center().justify_center()
-          .text_color(c.fg3).hover(s => s.bg(c.w(0.08)).text_color(c.fg)).tooltip("Close tab")
+        .when(on, el => el.child(div().id(`close-${tab.id}`).absolute().right(8).size(18).rounded(4).flex().items_center().justify_center()
+          .text_color(c.fg3).hover(s => s.bg(c.w(0.08)).text_color(c.fg)).active(s => s.bg(c.w(0.12))).tooltip("Close tab")
           .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); run("tab.close", { id: tab.id }); })
           .child(ic("x", 12))));
     };
@@ -143,29 +143,30 @@ export class Header {
     const open = panelOpen();
     const paletteKey = boundKey("app.palette");
     const project = space?.name ?? "No space";
-    const winButton = (id, icon, action, danger) => div().id(id).h(28).w(36).flex_none().flex().items_center().justify_center().rounded(7).text_color(c.fg3)
+    const winButton = (id, icon, action, danger) => div().id(id).h(28).w(36).flex_none().flex().items_center().justify_center().rounded(8).text_color(c.fg3)
       .hover(s => danger ? s.bg(A(c.error, 0.15)).text_color(c.error) : s.bg(c.w(0.05)).text_color(c.fg))
+      .active(s => s.bg(c.w(0.09)))
       .on_mouse_down("left", stop).on_click(action).child(icon);
     return h_flex().size_full().min_w(0).pl(lightsPadding).pr(8).gap(12).items_center().bg(c.bg).border_b(1).border_color(c.lineSoft)
       .on_mouse_up("left", () => { this.pressed = null; })
       .on_scroll_wheel(e => this.wheel(e))
-      .child(h_flex().id("lens-project").flex_none().gap(8).py(4).pl(4).pr(6).rounded(8).items_center().cursor_pointer()
-        .hover(s => s.bg(c.w(0.04))).tooltip("Switch project")
+      .child(h_flex().id("lens-project").flex_none().h(32).gap(8).pl(4).pr(8).rounded(8).items_center().cursor_pointer()
+        .hover(s => s.bg(c.w(0.04))).active(s => s.bg(c.w(0.07))).tooltip("Switch project")
         .on_mouse_down("left", stop).on_click(() => run("mod.open", { name: "picker" }))
-        .child(div().size(22).flex_none().rounded(6).bg(A(c.pink, 0.15)).flex().items_center().justify_center().text_size(11).font_bold().text_color(c.pink).child(([...project][0] ?? "?").toUpperCase()))
-        .child(div().max_w(180).truncate().font_family(F.display).text_size(14).font_weight(600).text_color(c.fg).child(project))
-        .child(ic("chevron-down", 13, c.fg3)))
+        .child(div().size(24).flex_none().rounded(6).bg(c.raised).border(1).border_color(c.w(0.06)).flex().items_center().justify_center().font_family(F.mono).text_size(11).font_weight(500).text_color(c.fg2).child(([...project][0] ?? "?").toUpperCase()))
+        .child(div().max_w(180).truncate().text_size(14).font_weight(500).text_color(c.fg).child(project))
+        .child(ic("chevrons-up-down", 14, c.fg3)))
       .child(div().h(16).w(1).flex_none().bg(c.line))
       .child(h_flex().id("tab-scroll").flex_1().min_w(0).h_full().items_center().gap(4).overflow_x_scrollbar().track_scroll(this.scroll)
         .on_size_change((_size, cx) => { if (active >= 0) { this.scroll.scroll_to_item(active); cx.notify(); } })
         .children(shown.map(item))
         .child(iconButton(c, "tab-new", "plus", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 }), { label: "New session", iconSize: 15 })))
       .child(h_flex().flex_none().gap(4).items_center()
-        .child(h_flex().id("lens-search").mr(4).h(32).w(244).gap(8).pl(10).pr(6).items_center().rounded(9).border(1).border_color(c.lineSoft).bg(c.w(0.025))
-          .text_size(12.5).text_color(c.fg3).cursor_pointer()
-          .hover(s => s.border_color(c.line).bg(c.w(0.045)).text_color(c.fg2))
+        .child(h_flex().id("lens-search").mr(4).h(32).w(244).gap(8).pl(12).pr(8).items_center().rounded(8).border(1).border_color(c.lineSoft).bg(c.side)
+          .text_size(13).text_color(c.fg3).cursor_pointer()
+          .hover(s => s.border_color(c.line).bg(c.surface).text_color(c.fg2)).active(s => s.bg(c.raised))
           .on_mouse_down("left", stop).on_click(() => run("app.palette"))
-          .child(ic("search", 14))
+          .child(ic("search", 16))
           .child(div().flex_1().truncate().child("Search or run a command"))
           .when(Boolean(paletteKey), el => el.child(kbd(c, paletteKey))))
         .child(iconButton(c, "lens-panel-toggle", "panel-right", () => (open ? hidePanel() : showPanel(find(root, "panel-body")?.active ?? "intel")), { active: open, label: open ? "Hide context panel" : "Show context panel" }))

@@ -23,15 +23,15 @@ export const matches = (e, f) => f === "all"
   || (f === "agent" && (e.kind === "agent" || e.kind === "prompt" || e.kind === "plan"));
 
 export function visual(c, e) {
-  if (e.status === "running") return { icon: null, tone: c.coral };
+  if (e.status === "running") return { icon: null, tone: c.cyan };
   if (e.status === "error") return { icon: e.kind === "command" ? "circle-x" : "triangle-alert", tone: c.error };
   switch (e.kind) {
     case "command": return { icon: "square-terminal", tone: c.cyan };
-    case "read": return { icon: "file-text", tone: c.champagne };
-    case "edit": return { icon: e.tool === "Write" ? "file-plus-2" : "file-pen", tone: c.champagne };
-    case "plan": return { icon: "list-todo", tone: c.purple };
+    case "read": return { icon: "file-text", tone: c.fg3 };
+    case "edit": return { icon: e.tool === "Write" ? "file-plus-2" : "file-pen", tone: c.fg3 };
+    case "plan": return { icon: "list-todo", tone: c.fg3 };
     case "prompt": return { icon: "message-square-text", tone: c.pink };
-    default: return { icon: "sparkle", tone: c.purple };
+    default: return { icon: "message-square-text", tone: c.fg3 };
   }
 }
 
@@ -78,7 +78,7 @@ export class Activity {
       .child(h_flex().ml_auto().gap(8).items_center().text_size(12).text_color(c.fg3)
         .child(dot(running ? c.cyan : c.fg3, running))
         .child(`${running ? "Live" : "Paused"} · ${events.length} events`)
-        .child(div().text_color(A(c.fg3, 0.7)).tooltip(S.found?.how === "title" ? "Matched by the session title" : "Matched as the newest session log in this folder").child(`· ${S.data.title ?? `${S.agent?.program?.name ?? "Agent"} session`}`)));
+        .child(div().text_color(A(c.fg3, 0.7)).tooltip(S.found?.how === "session" ? "Matched by the running session's ID" : S.found?.how === "title" ? "Matched by the session title" : "Matched as the newest session log in this folder").child(`· ${S.data.title ?? `${S.agent?.program?.name ?? "Agent"} session`}`)));
     if (!visible.length) {
       return v_flex().size_full().bg(c.bg).child(bar).child(v_flex().flex_1().items_center().pt(80)
         .child(emptyState(c, ic("circle-check", 18, c.success), this.filter === "errors" ? "No errors in this session" : "Nothing here yet", "Events of this type appear as the agent works.",
@@ -102,11 +102,11 @@ export class Activity {
         cx.notify();
       })
       .child(v_flex().flex_1().min_w(0)
-        .child(div().truncate().text_size(13.5).font_weight(600).text_color(e.status === "error" ? c.error : c.fg).child(e.title || e.tool || "Event"))
+        .child(div().truncate().text_size(14).font_weight(500).text_color(e.status === "error" ? c.error : c.fg).child(e.title || e.tool || "Event"))
         .when(Boolean(e.detail || e.cmd), (x) => x.child(div().truncate().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(e.detail ?? (e.cmd ?? "").split("\n")[0]))))
       .when(Boolean(e.stat), (x) => x.child(plusMinus(c, e.stat.add, e.stat.del)))
       .when(e.duration != null && e.kind === "command", (x) => x.child(div().flex_none().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(dur(e.duration))))
-      .when(e.status === "running", (x) => x.child(badge(c, c.coral, "In progress")))
+      .when(e.status === "running", (x) => x.child(badge(c, c.cyan, "In progress")))
       .when(expandable, (x) => x.child(ic(open ? "chevron-down" : "chevron-right", 14, c.fg3)));
     return h_flex().relative().gap(16).items_start()
       .child(div().w(62).flex_none().pt(13).text_right().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(clock(e.time)))
@@ -134,14 +134,14 @@ export class Activity {
       const rel = S.root && e.detail?.startsWith(S.root + "/") ? e.detail.slice(S.root.length + 1) : null;
       const inDiff = rel && S.data?.files.some((f) => f.path === rel);
       return box(v_flex().p(12).gap(10).bg(c.w(0.015))
-        .when(Boolean(e.before), (x) => x.child(div().text_size(11).font_weight(700).text_color(c.fg3).child("Before")).child(codeSample(c, e.before)))
-        .when(Boolean(e.after), (x) => x.child(div().text_size(11).font_weight(700).text_color(c.fg3).child("After")).child(codeSample(c, e.after)))
+        .when(Boolean(e.before), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("Before")).child(codeSample(c, e.before)))
+        .when(Boolean(e.after), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("After")).child(codeSample(c, e.after)))
         .child(h_flex().gap(8)
           .when(Boolean(inDiff), (x) => x.child(button(c, `view-${e.id}`, "secondary", ["View change", ic("arrow-up-right", 13)], () => { selectFile(S.root, rel); setMode("review"); })))
-          .child(button(c, `explain-${e.id}`, "ghost", [ic("lightbulb", 13, c.champagne), "Explain"], () => setMode("understand")))));
+          .child(button(c, `explain-${e.id}`, "ghost", [ic("lightbulb", 14, c.fg3), "Explain"], () => setMode("understand")))));
     }
     const text = e.body ?? e.output ?? "";
-    return box(div().p(12).bg(c.w(0.015)).text_size(12.5).line_height(1.55).text_color(c.fg2)
+    return box(div().p(12).bg(c.w(0.015)).text_size(13).line_height(1.55).text_color(c.fg2)
       .child(TextView.markdown(`md-${e.id}`, text.length > 6000 ? text.slice(0, 6000) + "\n\n…" : text)));
   }
 }
