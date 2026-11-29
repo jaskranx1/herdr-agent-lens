@@ -7,6 +7,7 @@ import { h_flex, v_flex, InputState, Input, TextView } from "gpui-base";
 import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop } from "./kit.js";
 import { store, refresh, diffOf, poll, selectFile, FILE_STATUS } from "./store.js";
+import { age } from "./perf.js";
 import { diffText, hash } from "./git.js";
 import { mode, setMode, showPanel, level, setLevel, activeContext } from "./ctx.js";
 import * as ai from "./ai.js";
@@ -100,6 +101,7 @@ export class Understand {
     const c = C();
     // Hidden behind another mode: nothing to build (showing it changes the layout, which redraws).
     if (mode() !== "understand" && !checking()) return div().size_full().bg(c.bg);
+    if (!checking()) refresh(cx, age(3500));
     const S = store();
     if (!S.data || !S.data.files.length) return this.empty(c, S);
     const d = S.data;

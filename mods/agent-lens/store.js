@@ -6,7 +6,7 @@ import { repoOf, changes, fileDiff } from "./git.js";
 import { activeContext } from "./ctx.js";
 import { age } from "./perf.js";
 
-const S = { cwd: null, on: null, root: null, data: null, error: null, at: 0, loading: false, diffs: new Map() };
+const S = { cwd: null, on: null, root: null, data: null, error: null, at: 0, loading: false, diffs: new Map(), gen: 0 };
 
 export const store = () => S;
 
@@ -20,15 +20,21 @@ export function refresh(cx, maxAge = 3000) {
   S.loading = true;
   if (moved) { S.cwd = ctx.cwd; S.on = ctx.on; S.root = null; S.data = null; S.error = null; S.sig = null; S.diffs.clear(); }
   const before = `${S.root}|${S.error}|${S.sig}|${S.data?.branch}|${Boolean(S.data)}`;
+  // Only the newest read may write: switching projects starts a new one while an older read of
+  // the previous folder can still be running, and that one must not land on top of it.
+  const gen = ++S.gen, cwd = S.cwd, on = S.on;
+  const stale = () => gen !== S.gen;
   cx.spawn(async (cx) => {
     try {
-      const root = await repoOf(S.cwd, S.on);
+      const root = await repoOf(cwd, on);
+      if (stale()) return;
       if (!root) {
         S.root = null; S.data = null; S.sig = null; S.error = S.cwd ? "not-a-repo" : "no-folder";
         if ((shared("lens.changeCount") ?? 0) !== 0) setShared("lens.changeCount", 0);
       }
       else {
-        const data = await changes(root, S.on);
+        const data = await changes(root, on);
+        if (stale()) return;
         // A file's diff is kept until its line counts change.
         const sig = new Map(data.files.map((f) => [f.path, `${f.status}:${f.add}:${f.del}`]));
         for (const [p, d] of S.diffs) if (sig.get(p) !== d.sig) S.diffs.delete(p);
@@ -40,6 +46,7 @@ export function refresh(cx, maxAge = 3000) {
         if (sigAll !== S.sig) { S.sig = sigAll; setShared("lens.changesSig", sigAll.length + ":" + Date.now()); }
       }
     } catch (e) {
+      if (stale()) return;
       S.error = String(e?.message ?? e);
     }
     S.at = Date.now();

@@ -86,6 +86,9 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - GPUI has no CSS gradients on elements or letter spacing; the look uses neither (no glows, no
   tracked caps).
 - Diffs over 3,000 lines are cut; 400 rows show until "Show all".
+- Switching projects: the tab's reported folder lags the switch by a moment, so Changes and
+  Understand re-check the folder on every redraw (`refresh` in `store.js`), and only the newest
+  read may write (`S.gen`): an older read of the previous folder never lands on top of it.
 - Claude Code doesn't record its context window size, so context is shown in tokens, not %.
 - Herdr can't restyle text inside a terminal; the rich view is a separate drawing of the same
   session from its transcript, so it lags the terminal by about a second.

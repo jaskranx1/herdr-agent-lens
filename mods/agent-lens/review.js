@@ -6,6 +6,7 @@ import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { exec, openOverlay, closeOverlay, props, shared, setShared, checking } from "herdr";
 import { C, A, F, ic, badge, aiBadge, verifiedBadge, button, iconButton, segmented, meter, emptyState, stat, plusMinus, lineRow, highlight, splitPath, skeleton, stop } from "./kit.js";
 import { store, refresh, diffOf, poll, REVIEW, reviewOf, setReview, selectedFile, selectFile, FILE_STATUS } from "./store.js";
+import { age } from "./perf.js";
 import { splitRows } from "./git.js";
 import { mode, setMode, showPanel, level } from "./ctx.js";
 import * as ai from "./ai.js";
@@ -75,6 +76,8 @@ export class Review {
     const c = C();
     // Hidden behind another mode: skip building the diff (showing it changes the layout, which redraws).
     if (mode() !== "review" && !checking()) return div().size_full().bg(c.bg);
+    // A project or folder switch redraws this: notice it now instead of at the next poll.
+    if (!checking()) refresh(cx, age(3500));
     const S = store();
     if (!S.data) {
       const why = S.error === "not-a-repo" ? ["Not a git repository", `${S.cwd ?? "This folder"} isn't inside a git repository, so there's nothing to review.`]

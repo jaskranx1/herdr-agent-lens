@@ -85,6 +85,8 @@ herdr-app do layout.switch --name agent-lens
   / rename, open pull requests with Checkout, and **Git: …** palette commands.
 - **Build / Activity:** a Claude Code tab now shows its own running session (found by its process),
   never another conversation from the same folder.
+- **Changes / Understand:** follow a project switch at once instead of showing the previous
+  project's folder for a while.
 
 **Remove:** switch back to `main`, then delete `layouts/agent-lens.*`, `themes/agent-lens.json`,
 `mods/agent-lens/` and `data/agent-lens/` from `~/.config/herdr-app/`.
