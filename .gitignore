@@ -1,0 +1,5 @@
+.DS_Store
+*.d.ts
+data/
+node_modules/
+*.log

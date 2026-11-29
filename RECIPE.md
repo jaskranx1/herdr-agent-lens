@@ -1,0 +1,222 @@
+# Agent Lens
+
+A Herdr workspace for watching, understanding and reviewing what your AI coding agents do.
+A sidebar with your Projects and The Crew (every agent and its status); session tabs; and a
+mode bar that switches the work area between a rich live view of the agent's session (Build),
+plain-language explanations of the current change (Understand), a diff reviewer (Changes) and
+the agent's timeline (Activity), with a context panel that follows the mode. Dusk-toned look,
+ported from the Figma Make design "Redesign Herdr Workspace" (sunset mark, line-art skyline).
+
+![Agent Lens](preview.png)
+
+## What you see
+
+- **Theme** `themes/agent-lens.json`: canvas `#111019`, chrome `#151321`, surface `#1b1926`,
+  raised `#211e2b`, terminal `#100e17`, popover `#262231`, borders `#25222f` / `#302c3a`,
+  text `#f2eff5` / `#b4adbd` / `#827a8d`, accent pink `#f477aa`; ANSI carries coral `#ff9078`,
+  purple `#a58bd8`, cyan `#75c9d2`, champagne `#e5c7a5`; status: working cyan, blocked
+  `#e9b66f`, done `#72cda1`. Fonts: Manrope (UI), Space Grotesk (titles), JetBrains Mono.
+- **Sidebar** 240px: brand row 60px (mark 30px, "AGENT LENS" 13px Space Grotesk letter-spaced,
+  9px subtitle "SEE WHAT YOUR AGENTS DO", collapse button on hover); Projects (spaces: 30px rows, 18px letter tiles, pink
+  bar + 8% pink fill on the active one, "N active" and a status dot); The Crew (agents: 26px tile
+  with status dot, name + vendor, "Running · task", context tokens on the right); footer:
+  Machines, Add machine, Settings, skyline art. Below 160px it is a
+  rail of tiles.
+- **Header** 52px: project chip (current space), session tabs (32px pills), +, a 244px search
+  box that opens the command palette, panel toggle.
+- **Mode bar** 48px: segmented Build / Understand / Changes / Activity; the shown agent, its
+  status and running time, and the branch.
+- **Context panel** 344px: header with Context / Files / Git; Context shows Session (Build),
+  Learn (Understand), Review (Changes) or Details (Activity). Files is Herdr's own panel; Git is
+  Agent Lens's (`gitpanel.js`, below).
+
+## How it behaves
+
+- Agent status: working = cyan "Running" with a pulsing dot, blocked = amber "Needs input",
+  done = green "Done", idle = grey.
+- Build shows the **rich session view** (`live.js`) for a Claude Code tab: your prompts, the
+  agent's messages, grouped reads, edit cards (line diff of the edit, line numbers when the new
+  text is still in the file, Explain / Copy / Open in Changes), command blocks (status, exit code,
+  duration, output), the plan, the live "working…" line read from the terminal screen
+  (`hc read`), a Needs-input card (numbered choices pressed with `hc keys` when the screen shows
+  them) and the design's composer (`hc send` to send, `hc keys esc` to interrupt, `hc keys
+  shift+tab` for the permission mode). Build picks its child by itself (`syncBuild` in
+  `ctx.js`): the focused pane runs any agent → rich view (`live`); a shell or a dev server →
+  the real terminal (`build`, which gets the keyboard). Claude Code and Codex are drawn as cards
+  from their own session logs (`agentlog.js`, `codexlog.js`: `~/.codex/sessions/**/rollout-*.jsonl`,
+  matched by folder); other agents from their live screen.
+- Composer settings (`agents.js`): Model / Effort / Mode dropdowns, per agent. Claude Code:
+  `/model <alias>`, `/effort <level>`, Shift+Tab until the screen shows the mode (back to the
+  start if it never does). Codex: its own model list (`~/.codex/models_cache.json`), `/model`
+  then its two menus, `/approvals` (else `/permissions`) for Read only / Auto / Full access,
+  Shift+Tab for plan mode; only between turns. Commands are typed, and Enter is pressed only
+  when the agent's command menu lists them; otherwise they're erased. Other agents: no settings.
+- Understand/Changes/Activity are stack children
+  (`layout.select {stack: "workbench"}`), also in the palette as "Agent Lens: … mode".
+- Changes: `git status`/`git diff HEAD` of the shown tab's folder; split or unified; per-file
+  review marks are personal (`shared("lens.reviews")`), never commits.
+- Understand: summary from git; "Explain these changes", code actions (Explain this code,
+  function, line by line, why, what if removed, dependencies, example, edge cases), hunk notes,
+  "Ask about changes" and file explanations run `claude -p` only on click, read-only
+  (`--tools Read,Grep,Glob`, hooks off, no session saved), labelled AI-generated.
+- Activity, Session and Details read the agent's Claude Code transcript
+  (`~/.claude/projects/<folder>/<session>.jsonl`, matched by the session title, else the newest
+  in the folder). Other agents show "Not reported by this agent".
+
+## Built from
+
+`layouts/agent-lens.json` (root row: `sidebar` column [brand, projects, crew, footer] | `work`
+column [header, `work-body` row [`workbench-col` [modebar, `workbench` stack: build (tab
+active) / understand / review / activity] | `panel` [panel-head, `panel-body` stack: intel /
+files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `crew.js` and
+`header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
+unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
+logs), `agents.js` (per-agent settings and the screen reader),
+`ai.js` (headless Claude). Art: `art/*.svg` from the design's `icons.tsx`. Fonts: OFL TTFs in
+`fonts/`. Icons: Lucide (ISC) in `icons/`.
+
+## Watch out
+
+- GPUI has no CSS gradients on elements or letter spacing: glows are SVG images, tracking is
+  thin spaces.
+- Diffs over 3,000 lines are cut; 400 rows show until "Show all".
+- Claude Code doesn't record its context window size, so context is shown in tokens, not %.
+- Herdr can't restyle text inside a terminal; the rich view is a separate drawing of the same
+  session from its transcript, so it lags the terminal by about a second.
+- The design's Workspace switcher, Mission History, machine latency, "Auto mode" toggle and a
+  separate agent composer have no Herdr equivalent and are left out.
+
+## Composer (Build's message box)
+
+- Empty box = key mode: the view holds the keyboard and ↑ ↓ ← → Enter Esc Tab Shift+Tab
+  Backspace Ctrl+C (and a menu's numbers when the agent's screen shows one) go to the agent with
+  `hc keys`; typing a letter starts a message. A click on the view (no draft) returns to key mode.
+- "/" opens the agent's commands (`commandsOf` in `agents.js`: Claude Code's built-ins plus
+  your `~/.claude` and project commands and skills; Codex's built-ins). Tab/click completes,
+  ↑ ↓ choose, Enter sends. Simple commands are typed key by key (`sendText`), the rest pasted.
+- After a slash command: `/clear`, `/new` (`CLEARS`) empty the view until the agent's new log
+  appears; a picker or panel it opens (`panelOpen`: Claude Code's prompt box is gone, or a
+  numbered menu) shows the real terminal (`showTerminalFor`) until its prompt is back
+  (`watchRaw`, every second), then the log is looked up again (a resumed session). The view's
+  Terminal button keeps the terminal until "Rich view" in the mode bar. A menu found open
+  otherwise gets a banner with "Open terminal". Command output shows as a "›" card.
+- Claude Code calls its default permission mode "Manual" ("manual mode on").
+- Attachments: paperclip (`pickFiles`), drop on the view (`on_drop`), ⌘V in key mode or an
+  image/file paste into the box (`paste_other`) → `readClipboard` (JXA: copied files, else the
+  image saved to `data/agent-lens/pasted/`, kept a week). Sent with the message by
+  `withAttachments`: Claude Code gets `@"path"` mentions **first** (a message ending in an @-token
+  leaves Claude's file menu open and Enter doesn't send; `hc send` then says `started: false`);
+  other agents get the paths. Remote agents: files go beside them with `hc put`.
+- AI explanations run `claude -p` through `sh -c 'exec claude "$@" </dev/null'`: with stdin
+  left open it waits for input until killed. Code panels draw 200 lines a page ("Show more").
+- **Never change an InputState's text from its own `change` handler**, and clear it with
+  `set_value("")`: `replace()` only swaps the selection, so `replace("")` on "/" changed nothing,
+  fired `change` again, and looped forever (the 79 GB hang of 2026-11-28).
+
+## Keep it light (optimised 2026-11-28 after the window hung the laptop)
+
+Scripts run in QuickJS on the UI thread, every copy re-renders on any live change, and each
+redraw repaints the whole window. So:
+
+- Hidden views (a mode not shown, the panel hidden or on Files/Git) render an empty box.
+- Polls redraw only when the data changed (`sessionStamp()`, the store's change stamp); the
+  screen poll redraws on the parsed working line / mode / question, the timer text at most
+  every 3 s; a working agent's screen is read every 2 s, its transcript at most every 2 s.
+- Transcripts: one process per poll (size + new bytes), titles grepped only from new bytes,
+  context tokens skipped when the file didn't grow. Untracked line counts: one `grep -c -I`.
+- `highlight()` caches each line's colored runs and merges same-colored tokens; `lineDiff`
+  trims shared lines before its LCS. Answers persist only when one changed (`ai.version()`).
+
+## Git panel (`gitpanel.js`, `gitsync.js`)
+
+The context panel's Git tab, three sub-tabs (segmented, remembered per copy):
+
+- **Sync:** a card with the branch and its upstream (`main → origin/main`) and the push state in
+  words, tinted: green cloud-check "Everything is pushed", pink cloud-upload "N commits not pushed"
+  / "Branch not on GitHub yet", amber "N new commits to pull" / "N to push, N to pull", grey "Not
+  connected to GitHub", amber "Not on a branch". "Last checked the remote 5m ago" (FETCH_HEAD's
+  time). Buttons: Fetch (`git fetch --all --prune`), Pull (`--ff-only`; when the branch diverged,
+  `pull --rebase`, aborted and reported if it conflicts), Push N / Publish branch (`push -u origin
+  <branch>`). The last action's result shows as a green or red note (Dismiss). Then the commit
+  box: changed files (letter + name + folder, click opens Changes on it), a message box, Commit and
+  Commit & Push (`git add -A`, `git commit -m`). Then "Not pushed yet" (up to 5 commits) and, for a
+  GitHub remote, a GitHub card: the branch's pull request with state, review and checks (GitHub CLI
+  `gh pr view`, local repos only, cached a minute), or "Create pull request" (the compare page),
+  plus links to Repository, Commits, Pull requests, Actions, Issues (opened with `open`/`xdg-open`).
+  Without `gh`: a line on installing it.
+- **Publish to GitHub** (Sync tab, when the repository has no remote): a pink-edged card. With
+  the GitHub CLI signed in (`gh auth status`, checked a minute at most, local repos): a name box
+  (the folder's name, cleaned), Public / Private, Publish → `gh repo create <name> --public|--private
+  --source . --remote origin --push`, with a warning that public means anyone can see it.
+  Otherwise two steps: Open (github.com/new with the name and visibility filled in), then paste
+  the repository URL and Connect & push (`git remote add origin <url>`, `git push -u origin
+  <branch>`; https/ssh URLs of plain characters only). "I signed in" re-checks the CLI.
+- **History (branch tree, `graph.js`):** "All branches" (HEAD, local and remote branches) or
+  "This branch" (HEAD and its upstream), `git log --topo-order` 60 at a time with parents. Each line
+  of work is a colored lane 14px wide (pink first, then cyan, purple, champagne, coral, green,
+  blue); rows are 44px so lanes meet; forks and merges are rounded elbows (two borders and one
+  7px corner, since GPUI has no canvas). The leftmost line keeps its lane and color through
+  merges; a side branch joins in its own color. Dots: filled = pushed, ring = not pushed (on no
+  remote branch), amber ring = on the upstream but not pulled, bigger with a white ring = HEAD,
+  smaller = merge commit. Ref chips beside the row in the lane's color (remote ones outlined, tags
+  champagne with a tag icon). A Pull banner when behind. Click a row: message, files with +/−,
+  Copy hash, Open on GitHub (pushed only); the lanes continue beside the details. The lane layout
+  is computed once per load (`layoutGraph`), never per frame.
+- **Branches:** new-branch box (`check-ref-format`, `switch -c`); local branches by last commit
+  with ↑ ↓ badges, "local only", "deleted on remote"; click switches (`git switch`); × then
+  "Delete?" runs `git branch -d` (refuses unmerged work). Remote-only branches: click checks out
+  (`switch --track`).
+- **Mode bar:** the branch chip shows ↑N (pink, not pushed), ↓N (amber, to pull), a green
+  cloud-check when pushed, a grey cloud-upload when unpublished; tooltip in words; click opens the
+  Git panel. Fed by `shared("lens.sync")`, written only when it changes.
+
+Cost: one `git status --porcelain=v2 --branch -z` answers branch, upstream, ahead/behind and files
+(every 3 s while the panel shows, 15 s otherwise, doubled in lite mode); `git remote -v` once a
+minute; history and branches only while their tab shows and HEAD/upstream moved. While the panel
+shows and you've fetched before, it fetches quietly every 10 minutes. Actions run one at a time,
+on a click only, with `GIT_TERMINAL_PROMPT=0` (a missing login fails with a hint instead of
+hanging); git's errors are rewritten in plain words.
+
+**Commit safety (Git panel):** a repository whose root is a home folder (`~`, `/Users/<name>`,
+`/home/<name>`, `/root`) or `/` gets a red "This is your whole home folder" card with the
+`rm -rf "<root>/.git"` undo, and no commit, push, publish or connect (refused in the actions too).
+Before `git add -A`, the change list is read again; files that look private (`.ssh/`, `.aws/`,
+`.gnupg/`, `id_rsa`/`id_ed25519`, `.env*` except `.env.example`-style, `.netrc`, `.npmrc`,
+`credentials`, `*.pem`/`*.key`/`*.p12`, shell histories, Keychains) stop the commit with their
+names and a .gitignore hint, and the commit box shows them in red with Commit off. More than
+2,000 changed files also stops it ("check you're in the right folder").
+
+## Lite mode (low-end laptops)
+
+`perf.js`. Palette: "Agent Lens: Lite mode automatic / on / off" (`agent-lens.lite-*`, handled by the
+mode bar copy's `nextCommand()`); the choice is `shared("lens.lite")`. Automatic (the default) turns
+it on when the machine has 4 or fewer CPU cores or under 8 GB of memory (`lens.lowEnd`, read once
+per start with `sysctl` on macOS, `nproc` and `/proc/meminfo` on Linux). Lite mode:
+
+- No always-on animation: status dots stay still, spinners show a fixed ✻, the crew's working
+  ring doesn't turn, placeholders and the "working…" line don't pulse, meters jump instead of
+  sliding. Each of those repaints the whole window every frame.
+- Polls run about half as often (`skipTick`, `age()`): the Build view every 2 s (a pending
+  question still every 1 s), the sidebar's git check once a second, session and git refreshes
+  at twice the age, the crew's context every 40 s.
+- A transcript is first read from its last 1 MB instead of 3 MB.
+- Every timer skips its work while the window is hidden.
+
+## Safe on other people's repositories
+
+- Git reads run with `core.fsmonitor=false`, `--no-optional-locks`, `--no-ext-diff` and
+  `--no-textconv`, so a repository's config can't make Agent Lens run its programs.
+- `claude -p` explanations: `--tools Read,Grep,Glob`, no Bash/Edit/Write/Web/Task,
+  `--strict-mcp-config` (no MCP servers), `--setting-sources user` (a project's
+  `.claude/settings*.json` and `.mcp.json` are ignored), hooks off, no session saved.
+- Shell scripts take paths as `"$1"`/`"$@"` arguments, never spliced into the script text.
+- The mod makes no web requests (no `fetch`). Outside programs it runs: `git`, `hc`, `sh`,
+  `osascript` (clipboard paste, macOS), `open`/`xdg-open` (GitHub links, https://github.com only),
+  `gh` if installed (read-only `pr view`), and `claude` only when you click an Explain/Ask action.
+  Git talks to your remote on Fetch/Pull/Push clicks and the quiet 10-minute fetch.
+  Files go to another machine only when you attach them to an agent running there (`hc put`).
+
+## Done when
+
+`herdr-app check mods/agent-lens` passes; `layout.switch {name: "agent-lens"}` shows the sidebar,
+header and mode bar; each mode renders with real data in a git repo; ⌘⇧L returns to `main`.

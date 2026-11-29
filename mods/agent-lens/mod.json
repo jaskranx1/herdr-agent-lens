@@ -1,0 +1,64 @@
+{
+  "place": "none",
+  "title": "Agent Lens",
+  "palette": [
+    {
+      "title": "Agent Lens: Build mode",
+      "command": "layout.select",
+      "args": {
+        "stack": "workbench",
+        "child": "live"
+      },
+      "words": "agent session composer terminal",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Understand mode",
+      "command": "layout.select",
+      "args": {
+        "stack": "workbench",
+        "child": "understand"
+      },
+      "words": "explain learn",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Changes mode",
+      "command": "layout.select",
+      "args": {
+        "stack": "workbench",
+        "child": "review"
+      },
+      "words": "diff review git",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Activity mode",
+      "command": "layout.select",
+      "args": {
+        "stack": "workbench",
+        "child": "activity"
+      },
+      "words": "timeline history",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Lite mode automatic",
+      "command": "agent-lens.lite-auto",
+      "words": "performance low end laptop smooth battery animations",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Lite mode on",
+      "command": "agent-lens.lite-on",
+      "words": "performance low end laptop smooth battery animations",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Lite mode off",
+      "command": "agent-lens.lite-off",
+      "words": "performance full animations",
+      "group": "Agent Lens"
+    }
+  ]
+}
