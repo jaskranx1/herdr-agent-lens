@@ -115,14 +115,16 @@ export class Conflicts {
   run(cx, what, fn, d, after = null) {
     if (this.working()) return;
     const token = {};
+    const max = what === "finish" || what === "abort" ? 330000 : 45000;
+    // Redraw once its time is up, so a step that never answers lets go of the buttons by itself.
+    // Asked first: if this cx were unusable it throws here, before anything is marked busy.
+    cx.timer.after(max + 200, (cx) => { if (this.step === token) cx.notify(); });
     this.step = token;
     this.busy = what;
     this.busyAt = Date.now();
-    this.busyMax = what === "finish" || what === "abort" ? 330000 : 45000;
+    this.busyMax = max;
     this.msg = null;
     cx.notify();
-    // Redraw once its time is up, so a step that never answers lets go of the buttons by itself.
-    cx.timer.after(this.busyMax + 200, (cx) => { if (this.step === token) cx.notify(); });
     cx.spawn(async (cx) => {
       let msg = null;
       try { msg = await fn(); } catch (e) { msg = { title: "That didn't work", body: String(e?.message ?? e) }; }
@@ -194,7 +196,9 @@ export class Conflicts {
     const undo = undoCount(d.root, f.path);
     const simple = conflicts.map((k) => [k, simpleChoice(k)]).filter(([, s]) => s);
     const busy = Boolean(this.working());
-    const write = (what, picks, label) => this.run(cx, what, async () => {
+    // `cx` here is the click's: a cx kept from this render is dead by the time a button is pressed
+    // ("cx is no longer valid"), which left the buttons greyed out with nothing running.
+    const write = (cx, what, picks) => this.run(cx, what, async () => {
       const err = await applyPicks(d.root, d.on, f.path, entry, picks);
       forgetFile(d.root, d.on, f.path);
       return err ? { title: "Not changed", body: err } : null;
@@ -225,7 +229,7 @@ export class Conflicts {
       .on_open_change((open, cx) => { this.menu = open; cx.notify(); })
       .trigger(h_flex().id("lens-cf-all").h(30).px(12).gap(6).items_center().rounded(10).border(1).border_color(c.line).text_size(12.5).font_weight(500).text_color(c.fg2)
         .cursor_pointer().hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).child("Accept all").child(ic("chevron-down", 12, c.fg3)))
-      .content(this.menu ? this.allMenu(c, d, f, cx, (pick) => { this.menu = false; write("all", pickAll(pick)); }, goNext) : div());
+      .content(this.menu ? this.allMenu(c, d, f, (pick, cx) => { this.menu = false; write(cx, "all", pickAll(pick)); }, goNext) : div());
     const header = headRow(
       h_flex().flex_none().gap(4).items_center()
         .child(div().mr(4).text_size(12.5).text_color(c.fg2).child(`${plural(left, "conflict")} left`))
@@ -234,7 +238,7 @@ export class Conflicts {
       div().w(1).h(20).bg(c.lineSoft),
       undo ? iconButton(c, "lens-cf-undo", "undo-2", (_e, cx) => this.undo(cx, d, f), { label: "Undo the last resolution" }) : null,
       simple.length ? div().id("lens-cf-simple-wrap").tooltip("Takes the side that changed when only one did, or either when both made the same change. The rest stay for you.")
-        .child(button(c, "lens-cf-simple", "secondary", [ic("check", 13), `Resolve simple (${simple.length})`], () => write("simple", new Map(simple.map(([k, s]) => [k.id, s.pick === "lines" ? { lines: s.lines } : s.pick]))), { disabled: busy })) : null,
+        .child(button(c, "lens-cf-simple", "secondary", [ic("check", 13), `Resolve simple (${simple.length})`], (_e, cx) => write(cx, "simple", new Map(simple.map(([k, s]) => [k.id, s.pick === "lines" ? { lines: s.lines } : s.pick]))), { disabled: busy })) : null,
       menu,
       div().id("lens-cf-resolved-wrap").tooltip(`Resolve the ${plural(left, "conflict")} first`)
         .child(button(c, "lens-cf-resolved", "primary", [ic("check", 13), "Mark as resolved"], () => {}, { disabled: true })),
@@ -257,7 +261,7 @@ export class Conflicts {
         break;
       }
       this.cardIndex[i] = items.length;
-      items.push(this.card(c, d, f, s, i, left, i === at, busy, (pick) => { this.focus.set(f.path, Math.min(i, left - 2)); write("pick", new Map([[s.id, pick]])); }));
+      items.push(this.card(c, d, f, s, i, left, i === at, busy, (pick, cx) => { this.focus.set(f.path, Math.min(i, left - 2)); write(cx, "pick", new Map([[s.id, pick]])); }));
     }
     const body = v_flex().id(`lens-cf-scroll-${f.path}`).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
       .children(items.map((el, k) => div().px(20).when(k === 0, (e) => e.pt(16)).when(k === items.length - 1, (e) => e.pb(24)).child(el)));
@@ -294,7 +298,7 @@ export class Conflicts {
     const compact = this.width < 1100;
     const choice = (id, dotColor, label, value, tip) => h_flex().id(`lens-cf-${id}-${i}`).h(28).px(10).gap(6).items_center().rounded(8).flex_none()
       .text_size(12.5).font_weight(500).text_color(busy ? c.fg3 : c.fg2).tooltip(tip)
-      .when(!busy, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06)).text_color(c.fg)).active((s) => s.bg(c.w(0.1))).on_click(() => pick(value)))
+      .when(!busy, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06)).text_color(c.fg)).active((s) => s.bg(c.w(0.1))).on_click((_e, cx) => pick(value, cx)))
       .on_mouse_down("left", stop)
       .when(Boolean(dotColor), (e) => e.child(div().size(7).rounded_full().bg(dotColor)))
       .child(compact ? label.replace(/^Accept /, "").replace(/^./, (x) => x.toUpperCase()) : label);
@@ -335,7 +339,7 @@ export class Conflicts {
         .child(choice("cur", cur, "Accept current", "current", "Keep the current side here"))
         .child(choice("inc", inc, "Accept incoming", "incoming", "Keep the incoming side here"))
         .child(choice("both", null, "Accept both", "both", "Current first, then incoming"))
-        .child(iconButton(c, `lens-cf-both2-${i}`, "arrow-down-up", () => !busy && pick("both-incoming"), { label: "Accept both, incoming first", size: 28, iconSize: 14 }))
+        .child(iconButton(c, `lens-cf-both2-${i}`, "arrow-down-up", (_e, cx) => !busy && pick("both-incoming", cx), { label: "Accept both, incoming first", size: 28, iconSize: 14 }))
         .when(Boolean(k.base), (e) => e.child(iconButton(c, `lens-cf-base-${i}`, "history", (_e, cx) => { this.base.has(key) ? this.base.delete(key) : this.base.add(key); cx.notify(); },
           { active: this.base.has(key), label: this.base.has(key) ? "Hide the base" : "Show the base: the text before either side changed it", size: 28, iconSize: 14 }))))
       .child(sides)
@@ -346,7 +350,7 @@ export class Conflicts {
   }
 
   /** "Accept all ▾": the whole file's conflicts at once, or one side's whole file. */
-  allMenu(c, d, f, cx, pickAll, goNext) {
+  allMenu(c, d, f, pickAll, goNext) {
     const { cur, inc } = this.colors(c);
     const row = (id, dotColor, label, sub, fn) => v_flex().id(id).px(10).py(6).gap(2).rounded(8).cursor_pointer()
       .hover((s) => s.bg(c.w(0.06))).active((s) => s.bg(c.w(0.09))).on_mouse_down("left", stop).on_click((_e, cx) => fn(cx))
@@ -354,8 +358,8 @@ export class Conflicts {
         .child(dotColor ? div().size(7).rounded_full().bg(dotColor) : div().size(7)).child(label))
       .child(div().pl(15).text_size(11.5).line_height(1.4).text_color(c.fg3).child(sub));
     return glass(c, v_flex().id("lens-cf-all-menu").w(280).mt(6).p(6))
-      .child(row("lens-cf-all-cur", cur, "Accept current in every conflict", "Keeps what merged cleanly from both sides", () => pickAll("current")))
-      .child(row("lens-cf-all-inc", inc, "Accept incoming in every conflict", "Keeps what merged cleanly from both sides", () => pickAll("incoming")))
+      .child(row("lens-cf-all-cur", cur, "Accept current in every conflict", "Keeps what merged cleanly from both sides", (cx) => pickAll("current", cx)))
+      .child(row("lens-cf-all-inc", inc, "Accept incoming in every conflict", "Keeps what merged cleanly from both sides", (cx) => pickAll("incoming", cx)))
       .child(div().h(1).mx(4).my(4).bg(c.w(0.07)))
       .child(row("lens-cf-file-cur", cur, "Use current's whole file", "Drops every incoming change to it, and marks it resolved", (cx) => { this.menu = false; this.side(cx, d, f, "current", goNext); }))
       .child(row("lens-cf-file-inc", inc, "Use incoming's whole file", "Drops every current change to it, and marks it resolved", (cx) => { this.menu = false; this.side(cx, d, f, "incoming", goNext); }));
@@ -410,7 +414,9 @@ export class Conflicts {
   markDone(cx, d, f, goNext) {
     this.run(cx, "resolved", async () => {
       const r = await markResolved(d.root, d.on, [f.path]);
-      forgetFile(d.root, d.on, f.path); clearUndo(d.root, f.path);
+      forgetFile(d.root, d.on, f.path);
+      if (r.markers) return { title: "Not marked as resolved", body: `${splitPath(f.path).name} still has conflict markers. Resolve them first (they're listed again).` };
+      clearUndo(d.root, f.path);
       return r.code === 0 ? { ok: true, title: `${splitPath(f.path).name} is resolved`, body: null } : humanizeGit(r, "mark the file as resolved");
     }, d, (m, cx) => { if (m?.ok) goNext(cx); });
   }

@@ -335,6 +335,18 @@ resolver (one click per conflict, Mark as resolved).
   changes; nothing polls; unchanged runs fold; at most 30 conflict cards are drawn (↑ ↓ and
   "Show N more" widen it) and 400 lines per side ("Show all"); files over 4 MB get whole-file
   choices only.
+- **Every button uses its own click's cx** (2026-12-01 fix): the card choices, Resolve simple and
+  Accept all once called the cx saved from the render, which Herdr rejects later ("cx is no longer
+  valid: it was captured during an earlier call and used later"); the step had already marked
+  itself busy, so the buttons greyed out with nothing running. `run()` now asks for its timer
+  before marking anything busy, so a bad cx can't lock the buttons. Mark as resolved reads the
+  file again and refuses while conflict markers remain.
+- **Tested through Herdr** (2026-12-01, 17 checks): a temporary overlay mod renders the resolver on
+  a throwaway demo, keeps the callbacks the buttons get, and calls them later from timer callbacks
+  (a fresh cx, as a click has): Accept incoming / merged / both, Undo, Mark as resolved (refused
+  with markers, then staged), Accept all, Use current's whole file, Keep file, Commit merge (two
+  parents), Abort (first press asks, second aborts). A hidden window draws no frames, so the test
+  forced frames with `herdr-app shot`.
 - **Never stuck:** one step runs at a time; while it does, the merge bar shows a spinner and
   "Working…". A step that hasn't answered in 45 s (5½ min for commit / continue / abort) lets go of
   the buttons with a note; its late answer, if any, only refreshes the list.

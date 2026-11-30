@@ -199,8 +199,19 @@ export async function undoLast(root, path) {
 const act = (root, on, args, timeout = 60000) =>
   exec("sh", ["-c", 'GIT_TERMINAL_PROMPT=0 GCM_INTERACTIVE=never GIT_EDITOR=true exec git "$@"', "sh", ...args], { cwd: root, on, timeout });
 
-/** Marks files resolved (stages them). Refuses a file that still has conflict markers. */
+/** Marks files resolved (stages them). Refuses a file that still has conflict markers: read
+ *  again here, so a stale screen (or any other caller) can't stage half-resolved text. */
 export async function markResolved(root, on, paths) {
+  const left = [];
+  for (const p of paths) {
+    let text = null;
+    try {
+      text = on ? (await exec("sh", ["-c", 'head -c 4000001 -- "$1"', "sh", p], { cwd: root, on, timeout: 20000 })).stdout
+        : await readTextFile(`${root}/${p}`);
+    } catch {}
+    if (text && parseConflicts(text).count > 0) left.push(p);
+  }
+  if (left.length) return { code: 3, stdout: "", stderr: "", markers: left };
   return act(root, on, ["--literal-pathspecs", "add", "--", ...paths]);
 }
 /** Keeps one side's whole file ("current" = ours, "incoming" = theirs) and marks it resolved. */
