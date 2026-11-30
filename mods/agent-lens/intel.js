@@ -5,14 +5,16 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { shared, setShared, run, machines, openOverlay, checking, layout, settings } from "herdr";
-import { C, A, F, ic, dot, badge, aiBadge, verifiedBadge, button, iconButton, segmented, sectionTitle, emptyState, meter, dlRow, plusMinus, skeleton, statusOf, agentTile, spinner, fmtK, ago, clock, splitPath, card, VENDOR, codeSample, agentGlyph, statusChip, statTile, lifted, statRow, find, agentTone, art, vGradient } from "./kit.js";
+import { C, A, F, ic, dot, badge, aiBadge, verifiedBadge, button, iconButton, segmented, sectionTitle, emptyState, meter, dlRow, plusMinus, skeleton, statusOf, agentTile, spinner, fmtK, ago, clock, splitPath, card, VENDOR, codeSample, agentGlyph, statusChip, statTile, lifted, statRow, find, agentTone, art, vGradient, problem } from "./kit.js";
 import { mode, setMode, activeContext, level, panelOpen, panelChild } from "./ctx.js";
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
-import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf } from "./store.js";
+import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf, fileSig } from "./store.js";
 import { usedBy, isTest, hash } from "./git.js";
 import { eventIcon, dur } from "./activity.js";
-import { explainKey, md, qaCard, saveNote } from "./understand.js";
+import { explainFor, md, qaCard, saveNote } from "./understand.js";
 import { toneOf } from "./review.js";
+import { agentKind } from "./agents.js";
+import { limits, refreshLimits, windowOf } from "./limits.js";
 import * as ai from "./ai.js";
 
 export class Intel {
@@ -28,18 +30,34 @@ export class Intel {
     cx.timer.every(2500, (cx) => this.persist());
     // Running time in the Session card.
     cx.timer.every(30000, (cx) => { if (mode() === "build") cx.notify(); });
+    // Usage limits in the Session card: re-read while it's shown (redraws only on a change).
+    cx.timer.every(20000, (cx) => {
+      if (mode() !== "build" || !panelOpen() || panelChild() !== "intel") return;
+      const ctx = activeContext();
+      if (agentKind(ctx.agent) === "claude") refreshLimits(cx, ctx.on ?? null);
+    });
   }
 
   persist() {
     if (this.savedVersion === ai.version()) return; // nothing answered since the last save
     this.savedVersion = ai.version();
-    const keep = {};
+    // Newest first, within 200 KB (before, once past it nothing new was ever saved again).
+    const all = [];
     for (const k of ai.keys()) {
       const a = ai.answer(k);
-      if (a?.status === "done" && k.startsWith("file:")) keep[k] = { text: a.text, at: a.at };
+      if (a?.status === "done" && k.startsWith("file:")) all.push([k, { text: a.text, at: a.at }]);
+    }
+    all.sort((x, y) => (y[1].at ?? 0) - (x[1].at ?? 0));
+    const keep = {};
+    let size = 2;
+    for (const [k, v] of all) {
+      const n = k.length + v.text.length + 40;
+      if (size + n > 200000) continue;
+      keep[k] = v;
+      size += n;
     }
     const s = JSON.stringify(keep);
-    if (s !== this.saved && s.length < 200000) { this.saved = s; localStorage.setItem("answers", s); }
+    if (s !== this.saved) { this.saved = s; localStorage.setItem("answers", s); }
   }
 
   render(cx) {
@@ -80,10 +98,34 @@ export class Intel {
     const name = a.program?.name ?? "This agent";
     const pct = d?.context != null && d.contextWindow ? Math.round((d.context / d.contextWindow) * 100) : null;
     // The main card: the one bright thing in the panel. A solid near-white card with dark ink: who
-    // the agent is, its live context as the big figure, its model as a dark pill.
+    // the agent is, its live context as the big figure, then the plan's usage limits.
     const ink = c.solidFg;
     const soft = A(ink, 0.62);
-    const pill = (children) => h_flex().h(26).px(10).gap(8).flex_none().items_center().rounded_full().bg(ink).text_size(12).text_color(c.solid).children([].concat(children));
+    // Usage limits (limits.js): Claude Code's 5-hour and weekly windows, each a figure over a thin
+    // meter with its reset time. Account-wide, so they read the same for every Claude session.
+    const claude = agentKind(a) === "claude";
+    if (claude) refreshLimits(cx, machine);
+    const rep = claude ? limits(machine) : null;
+    const asOf = rep?.at ? new Date(rep.at * 1000).toTimeString().slice(0, 5) : null;
+    const limit = (id, label, w) => {
+      const x = rep === undefined ? { pct: null, sub: "Reading…", tip: "Reading the last usage report…" }
+        : rep === null ? { pct: null, sub: "Not reported yet", tip: "Claude Code reports your plan's usage after its next reply, through ~/.claude/usage-limits-statusline.sh." }
+        : windowOf(w, label.toLowerCase());
+      // Near the limit the meter turns warm: a darker shade of the theme's warning (4.4:1 on the card).
+      const tone = x.pct >= 80 ? "#b5502a" : ink;
+      return v_flex().id(id).flex_1().min_w(0)
+        .tooltip(x.tip ?? `${label}: ${x.pct}% used, as Claude Code last reported it${asOf ? ` at ${asOf}` : ""}. Updates after each reply.`)
+        .child(div().truncate().text_size(12).text_color(soft).child(label))
+        .child(div().mt(6).text_size(20).line_height(1.0).font_weight(500).text_color(ink).child(x.pct != null ? `${x.pct}%` : "—"))
+        .child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
+          .when(x.pct > 0, (e) => e.child(div().h(4).rounded_full().bg(tone).w(`${Math.min(100, x.pct)}%`))))
+        .child(div().mt(6).truncate().text_size(11.5).text_color(soft).child(x.sub));
+    };
+    const limitsRow = claude
+      ? h_flex().mt(16).pt(12).gap(16).border_t(1).border_color(A(ink, 0.1))
+        .child(limit("lens-limit-5h", "5-hour limit", rep?.rate_limits?.five_hour))
+        .child(limit("lens-limit-7d", "Weekly limit", rep?.rate_limits?.seven_day))
+      : div().mt(16).pt(12).border_t(1).border_color(A(ink, 0.1)).text_size(12).text_color(soft).child(`${name} doesn't report usage limits`);
     // White to warm off-white (bands behind the content: GPUI paints no gradients on elements),
     // with the deepest shadow, so it sits highest in the panel.
     // The frame has no padding, so the gradient fills it edge to edge; the content is padded inside.
@@ -112,9 +154,8 @@ export class Intel {
           .child(div().mb(2).text_size(13).line_height(1.0).text_color(soft).child(pct != null ? `${pct}% of ${fmtK(d.contextWindow)}` : d?.context != null ? "tokens" : why ? "not reported" : "reading…")))
         .when(pct != null, (e) => e.child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
           .child(div().h(4).rounded_full().bg(ink).w(`${Math.min(100, pct)}%`)))))
-      // What it runs on: the model, as a dark pill.
-      .child(h_flex().mt(12).items_center()
-        .child(div().id("lens-model-pill").tooltip("Model").child(pill([div().text_color(A(c.solid, 0.6)).child("Model"), div().font_family(F.mono).child(d?.model ?? "Not reported")]))));
+      // How much of the plan is left: the 5-hour and weekly limits.
+      .child(limitsRow);
     // 28px corners, set in a thin off-white bezel (a 4px translucent ring with a faint edge).
     const head = div().p(4).rounded(32).bg(A(c.solid, 0.12)).border(1).border_color(A(c.solid, 0.22)).shadow_2xl()
       .child(div().relative().rounded(28).bg("#f3f0ea")
@@ -164,7 +205,9 @@ export class Intel {
     const now = open < 0 ? plan.length - 1 : open; // all done: the last steps
     const from = Math.max(0, Math.min(now - 1, plan.length - 4));
     const steps = plan.slice(from, from + 4);
-    const taskText = d?.title ?? (d?.lastPrompt ? d.lastPrompt : why ? "Not reported by this agent" : "—");
+    // No session to read: say which kind of "nothing" it is.
+    const none = S.reason === "not-reported" ? "Not shared by this agent" : S.reason === "unreadable" ? "Couldn't read the session log" : S.reason === "no-transcript" ? "Nothing yet" : null;
+    const taskText = d?.title ?? (d?.lastPrompt ? d.lastPrompt : why ? none ?? "—" : "—");
     const task = v_flex().flex_none()
       .child(sectionTitle(c, "Current task", plan.length ? div().text_size(11.5).font_family(F.mono).text_color(c.fg3).child(`${plan.filter((p) => p.status === "completed").length}/${plan.length}`) : null))
       .child(div().mt(2).max_h(60).overflow_hidden().text_size(13).line_height(1.5).text_color(c.fg).child(taskText.length > 150 ? taskText.slice(0, 150).trimEnd() + "…" : taskText))
@@ -182,7 +225,7 @@ export class Intel {
       })
       .child(sectionTitle(c, "Recent activity", button(c, "lens-all-activity", "ghost", ["View all", ic("arrow-right", 12)], () => setMode("activity"))))
       .child(v_flex().mt(4).gap(2)
-        .when(!recent.length && fit > 0, (e) => e.child(div().text_size(13).text_color(c.fg3).child(why ? "Not reported by this agent." : "Nothing yet.")))
+        .when(!recent.length && fit > 0, (e) => e.child(div().text_size(13).text_color(c.fg3).child(why && none ? none : "Nothing yet")))
         .children(recent.map((e) => h_flex().id(`ra-${e.id}`).h(ROW).flex_none().gap(10).items_center().px(6).rounded(8).cursor_pointer().hover((s) => s.bg(c.w(0.03)))
           .on_click(() => { setShared("lens.event", e.id); setMode("activity"); })
           .child(eventIcon(c, e, 22))
@@ -201,15 +244,13 @@ export class Intel {
   }
 
   concepts(c) {
-    const key = explainKey();
-    const ex = key ? ai.answer(key) : null;
+    const { ex } = explainFor();
     const list = ex?.status === "done" ? ex.json?.concepts ?? [] : [];
     const done = shared("lens.understood") ?? {};
     const openOne = shared("lens.concept");
     if (!list.length) {
       return v_flex().pt(40).child(emptyState(c, ic("graduation-cap", 18, c.fg3), "No concepts yet",
-        ex?.status === "loading" ? "Claude is reading the change; its concepts appear here when it finishes." : "Explain the changes in Understand and the programming concepts they use show up here, with an example for each.",
-        ex?.status === "loading" ? null : button(c, "lens-go-understand", "warm", [ic("lightbulb", 13), "Go to Understand"], () => setMode("understand"))));
+        ex?.status === "loading" ? "Claude is reading the change; its concepts appear here when it finishes." : "Use “Explain these changes” on the left. The concepts it uses appear here, each with a short example."));
     }
     const n = list.filter((k) => done[k.name]).length;
     return v_flex().gap(12)
@@ -265,7 +306,7 @@ export class Intel {
     const st = FILE_STATUS[f.status];
     const entry = diffOf(cx, f);
     const contexts = [...new Set((entry?.diff?.hunks ?? []).map((h) => h.context.trim()).filter(Boolean))].slice(0, 8);
-    const key = `file:${d.root}:${f.path}:${f.add}:${f.del}:${level()}`;
+    const key = `file:${d.root}:${f.path}:${fileSig(f)}:${level()}`; // content, not only counts
     const ans = ai.answer(key);
     const j = ans?.status === "done" ? ans.json : null;
     let imp = this.impact.get(f.path);
@@ -274,10 +315,11 @@ export class Intel {
       this.impact.set(f.path, imp);
       cx.spawn(async (cx) => { imp.usedBy = await usedBy(d.root, d.on, f.path); imp.loading = false; cx.notify(); });
     }
-    const explainBtn = button(c, "lens-explain-file", "warm", [ic("lightbulb", 13), "Explain this change"], (_e, cx) => {
+    const explainNow = (_e, cx) => {
       const text = (entry?.diff?.hunks ?? []).map((h) => `@@ ${h.context}\n` + h.lines.map((l) => l.sign + l.code).join("\n")).join("\n").slice(0, 30000);
       ai.ask(key, { prompt: ai.fileChangePrompt(f.path, text || "(no text diff)", level()), cwd: d.root, on: d.on, json: true }, cx);
-    });
+    };
+    const explainBtn = button(c, "lens-explain-file", "warm", [ic("lightbulb", 13), "Explain this change"], explainNow);
     const qs = (shared("lens.fileQuestions") ?? []).filter((q) => q.root === d.root && q.path === f.path);
     return v_flex().gap(24).p(16)
       .child(v_flex()
@@ -289,7 +331,7 @@ export class Intel {
         .child(sectionTitle(c, "Explain this change", j ? aiBadge(c, "AI explanation") : null))
         .when(!ans, (e) => e.child(v_flex().mt(8).gap(8).child(div().text_size(13).line_height(1.5).text_color(c.fg3).child("Claude reads this file's diff (read-only) and explains why it changed, what the new code does and what to check.")).child(h_flex().child(explainBtn))))
         .when(ans?.status === "loading", (e) => e.child(div().mt(10).child(skeleton(c, 4))))
-        .when(ans?.status === "error", (e) => e.child(v_flex().mt(8).gap(8).child(div().text_size(13).text_color(c.error).child(ans.text)).child(h_flex().child(button(c, "lens-file-retry", "secondary", "Try again", (_e, cx) => { ai.forget(key); cx.notify(); })))))
+        .when(ans?.status === "error", (e) => e.child(v_flex().mt(8).gap(8).child(problem(c, ans)).child(h_flex().child(button(c, "lens-file-retry", "secondary", "Try again", (_e, cx) => { ai.forget(key); explainNow(_e, cx); cx.notify(); })))))
         .when(ans?.status === "done" && !j, (e) => e.child(div().mt(8).child(md(c, `lens-file-raw-${hash(key)}`, ans.text, 13))))
         .when(Boolean(j), (e) => e
           .child(div().mt(6).child(md(c, `lens-file-sum-${hash(key)}`, j.summary, 13)))
@@ -333,7 +375,7 @@ export class Intel {
     const status = e.status === "error" ? ["Failed", c.error] : e.status === "running" ? ["In progress", c.cyan] : ["Done", c.success];
     const S2 = store();
     const rel = S2.root && e.detail?.startsWith(S2.root + "/") ? e.detail.slice(S2.root.length + 1) : null;
-    const inDiff = rel && S2.data?.files.some((f) => f.path === rel);
+    const inDiff = rel && Boolean(S2.data?.paths?.has(rel));
     return v_flex().gap(24).p(16)
       .child(card(c, [
         h_flex().gap(12).items_start()

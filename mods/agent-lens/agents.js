@@ -7,6 +7,7 @@
 import { hc, exec, readTextFile, home, appHome } from "herdr";
 import { isClaude } from "./agentlog.js";
 import { isCodex } from "./codexlog.js";
+import { humanizeError, asText } from "./humanize.js";
 
 export function agentKind(a) {
   if (!a) return null;
@@ -375,7 +376,8 @@ export async function sendText(cx, address, text, { files = 0 } = {}) {
     await cx.sleep(250); // let the agent's command menu settle (Codex buffers fast keys as a paste)
     return hc(["keys", address, "enter"]);
   }
-  const r = await hc(["send", "--json", address, text]);
+  // "--": a message that starts with "-" ("- fix the header") is text, not an option for hc.
+  const r = await hc(["send", "--json", address, "--", text]);
   if (r.code !== 0 || !files) return r;
   // With attachments, Claude Code turns each "@image" into an attachment after the paste; the
   // Enter that hc send presses can land first and be lost, leaving the message in its prompt.
@@ -430,10 +432,12 @@ export async function readClipboard() {
   try {
     await exec("sh", ["-c", 'mkdir -p "$1" && find "$1" -name "pasted-*" -mtime +7 -delete 2>/dev/null; exit 0', "sh", dir], { timeout: 5000 });
     const r = await exec("osascript", ["-l", "JavaScript", "-e", CLIP_JS, out], { timeout: 15000 });
-    if (r.code !== 0) return { files: [], image: null, text: null, error: (r.stderr || "").trim().slice(0, 200) };
+    if (r.code !== 0) return { files: [], image: null, text: null, error: asText(humanizeError(r, "read the clipboard")) };
     return JSON.parse(r.stdout.trim());
   } catch (e) {
-    return { files: [], image: null, text: null, error: String(e?.message ?? e) };
+    // osascript is macOS's: elsewhere it isn't there to start.
+    const missing = /No such file|os error 2\b|ENOENT|not found/i.test(String(e?.message ?? e));
+    return { files: [], image: null, text: null, error: missing ? "Pasting files and images from the clipboard works on macOS only. Drag files onto the message box instead." : asText(humanizeError(e, "read the clipboard")) };
   }
 }
 

@@ -3,9 +3,10 @@
 // headless Claude Code on the real diff, and are always labelled AI-generated.
 
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, InputState, Input, TextView } from "gpui-base";
+import { h_flex, v_flex, InputState, Input, TextView, ScrollHandle } from "gpui-base";
 import { shared, setShared, checking } from "herdr";
-import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop } from "./kit.js";
+import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop, plusMinus, changeKinds, problem } from "./kit.js";
+import { humanizeGit } from "./humanize.js";
 import { store, refresh, diffOf, poll, selectFile, FILE_STATUS } from "./store.js";
 import { age } from "./perf.js";
 import { diffText, hash } from "./git.js";
@@ -18,11 +19,34 @@ export const LEVELS = [
   { id: "advanced", label: "Advanced" },
 ];
 const SUGGEST = ["What could break?", "Is this change tested?", "Which part should I read first?"];
+// Saved answers (localStorage) are kept under this size, newest first. Before, once they grew
+// past it nothing new was ever saved again.
+const SAVE_LIMIT = 400000;
 
 /** The explanation key for the current change set and level. */
 export function explainKey(lv = level()) {
   const S = store();
-  return S.root && S.sig ? `explain:${S.root}:${hash(S.sig)}:${lv}` : null;
+  if (!S.root || !S.sig) return null;
+  if (S.sigHashOf !== S.sig) { S.sigHashOf = S.sig; S.sigHash = hash(S.sig); } // once per change set
+  return `explain:${S.root}:${S.sigHash}:${lv}`;
+}
+
+/** The explanation to show: this change set's, else (the agent kept editing after you asked, or
+ *  since) the newest one for this repository and level, marked `earlier`. Before, the answer you
+ *  paid for vanished as soon as the diff moved on, and asking again paid again. */
+export function explainFor(lv = level()) {
+  const key = explainKey(lv);
+  if (!key) return { key: null, ex: null, earlier: false };
+  const now = ai.answer(key);
+  if (now) return { key, ex: now, earlier: false };
+  const pre = `explain:${store().root}:`, suf = `:${lv}`;
+  let best = null;
+  for (const k of ai.keys()) {
+    if (!k.startsWith(pre) || !k.endsWith(suf)) continue;
+    const a = ai.answer(k);
+    if (a && a.status !== "error" && (!best || a.at > best.at)) best = a;
+  }
+  return { key, ex: best, earlier: Boolean(best) };
 }
 
 export function saveNote(note) {
@@ -39,6 +63,11 @@ export class Understand {
     this.region = null; // { path, start, end, code }
     this.file = null;
     this.whyOpen = false;
+    this.prep = { explain: 0, ask: 0 }; // diffs being collected, by what they're for
+    this.live = new Set(); // question keys asked since this view started (an answer may still come)
+    this.annotScroll = ScrollHandle.new(); // the annotated code, so a step's file:line can scroll to it
+    this.jumpLine = null;
+    this.jumpPending = false;
     this.questions = []; // keys of asked questions, in order
     try { this.questions = JSON.parse(localStorage.getItem("questions") ?? "[]"); } catch { this.questions = []; }
     // Answers from earlier runs, so a restart doesn't lose (or re-pay for) them.
@@ -56,24 +85,41 @@ export class Understand {
   persist() {
     if (this.savedVersion === ai.version()) return; // nothing answered since the last save
     this.savedVersion = ai.version();
-    const keep = {};
+    const asked = new Set(this.questions.map((q) => q.key));
+    const all = [];
     for (const k of ai.keys()) {
       const a = ai.answer(k);
-      if (a?.status === "done" && (k.startsWith("explain:") || k.startsWith("code:") || k.startsWith("q:"))) keep[k] = { text: a.text, at: a.at };
+      if (a?.status !== "done" || !/^(explain|code|q):/.test(k)) continue;
+      if (k.startsWith("q:") && !asked.has(k)) continue; // its question was dropped from the list
+      all.push([k, { text: a.text, at: a.at }]);
+    }
+    all.sort((x, y) => (y[1].at ?? 0) - (x[1].at ?? 0));
+    const keep = {};
+    let size = 2;
+    for (const [k, v] of all) {
+      const n = JSON.stringify(k).length + JSON.stringify(v).length + 2;
+      if (size + n > SAVE_LIMIT) continue;
+      keep[k] = v;
+      size += n;
     }
     const s = JSON.stringify(keep);
-    if (s !== this.saved && s.length < 400000) { this.saved = s; localStorage.setItem("answers", s); }
+    if (s !== this.saved) { this.saved = s; localStorage.setItem("answers", s); }
   }
 
-  // Runs Claude on the real diff (read-only). Needs a moment to collect the diff first.
-  withDiff(cx, fn) {
+  // Runs Claude on the real diff (read-only). Needs a moment to collect the diff first. `what`
+  // says which part waits ("explain" or "ask"), so asking a question doesn't hide the explanation.
+  withDiff(cx, what, key, fn) {
     const S = store();
     if (!S.data) return;
-    this.preparing = true;
+    const root = S.root, on = S.on, hasHead = S.data.hasHead;
+    this.prep[what]++;
     cx.notify();
     cx.spawn(async (cx) => {
-      try { fn(await diffText(S.root, S.on, S.data.hasHead), cx); } catch (e) { this.prepError = String(e?.message ?? e); }
-      this.preparing = false;
+      let diff = null;
+      try { diff = await diffText(root, on, hasHead); }
+      catch (e) { ai.fail(key, humanizeGit(e, "read the changes")); }
+      this.prep[what]--;
+      if (diff != null) fn(diff, { root, on }, cx);
       cx.notify();
     });
   }
@@ -82,7 +128,9 @@ export class Understand {
     const key = explainKey();
     if (!key) return;
     const S = store(), ctx = activeContext();
-    this.withDiff(cx, (diff, cx) => ai.ask(key, { prompt: ai.explainChangesPrompt(diff, level(), `${S.root.split("/").pop()}${S.data.branch ? ` on ${S.data.branch}` : ""}${ctx.agent ? `, changed with ${ctx.agent.program?.name}` : ""}`), cwd: S.root, on: S.on, json: true }, cx));
+    const context = `${S.root.split("/").pop()}${S.data?.branch ? ` on ${S.data.branch}` : ""}${ctx.agent ? `, changed with ${ctx.agent.program?.name}` : ""}`;
+    const lv = level();
+    this.withDiff(cx, "explain", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.explainChangesPrompt(diff, lv, context), cwd: root, on, json: true }, cx));
   }
 
   ask(question, cx) {
@@ -90,11 +138,35 @@ export class Understand {
     if (!q) return;
     const S = store();
     if (!S.data) return;
+    // The same question already on its way (a double click on a chip): don't pay for it twice.
+    if (this.prep.ask > 0 && this.lastAsked === `${S.root}\n${q}`) return;
+    if (this.questions.some((x) => x.root === S.root && x.q === q && ai.answer(x.key)?.status === "loading")) return;
+    this.lastAsked = `${S.root}\n${q}`;
     const key = `q:${S.root}:${hash(S.sig ?? "")}:${hash(q)}:${Date.now()}`;
     this.questions = [...this.questions, { key, q, root: S.root }].slice(-30);
     localStorage.setItem("questions", JSON.stringify(this.questions));
     this.input.set_value(""); // replace() only swaps the selection: this clears the box
-    this.withDiff(cx, (diff, cx) => ai.ask(key, { prompt: ai.questionPrompt(q, diff, level(), this.file), cwd: S.root, on: S.on }, cx));
+    this.runQuestion(key, q, cx);
+  }
+
+  runQuestion(key, q, cx) {
+    this.live.add(key);
+    const lv = level(), file = this.file;
+    this.withDiff(cx, "ask", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.questionPrompt(q, diff, lv, file), cwd: root, on }, cx));
+  }
+
+  /** Ask a question again (it failed, or Herdr reloaded before its answer came). */
+  retryQuestion(q, cx) {
+    ai.forget(q.key);
+    this.runQuestion(q.key, q.q, cx);
+  }
+
+  removeQuestion(q, cx) {
+    this.questions = this.questions.filter((x) => x.key !== q.key);
+    localStorage.setItem("questions", JSON.stringify(this.questions));
+    ai.forget(q.key);
+    this.live.delete(q.key);
+    cx.notify();
   }
 
   render(cx) {
@@ -107,10 +179,9 @@ export class Understand {
     const d = S.data;
     const files = annotatable(d.files);
     if (!this.file || !files.some((f) => f.path === this.file)) this.file = files[0]?.path ?? null;
-    const key = explainKey();
-    const ex = key ? ai.answer(key) : null;
+    const { ex, earlier } = explainFor();
     const wide = this.width >= 1080;
-    const left = this.explanation(c, d, ex, cx);
+    const left = this.explanation(c, d, ex, cx, earlier);
     const right = v_flex().gap(12).when(wide, (e) => e.w(468).flex_none()).child(this.annotated(c, d, cx)).child(this.codeAnswer(c, d));
     return v_flex().id("root").size_full().relative().bg(c.bg)
       .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 20) { this.width = size.width; cx.notify(); } })
@@ -125,14 +196,22 @@ export class Understand {
   empty(c, S) {
     const ctx = activeContext();
     const name = ctx.agent?.program?.name ?? "The agent";
+    const toBuild = button(c, "lens-to-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build"));
+    // git couldn't list the changes: say why in words, its own text quietly, and offer to try again.
+    if (!S.data && S.error && S.error !== "not-a-repo" && S.error !== "no-folder") {
+      const h = humanizeGit(S.error, "read the changes");
+      return v_flex().size_full().bg(c.bg).items_center().justify_center()
+        .child(emptyState(c, ic("lightbulb", 18, c.fg3), h.title, h.body,
+          h_flex().gap(8).child(button(c, "lens-understand-retry", "secondary", [ic("refresh-cw", 12), "Try again"], (_e, cx) => refresh(cx, 0))).child(toBuild), h.detail));
+    }
     const body = S.error === "not-a-repo" ? `${S.cwd ?? "This folder"} isn't a git repository, so there are no changes to explain. Open the project's folder in this tab.`
+      : S.error === "no-folder" ? "This tab has no folder open. Open a terminal in a project to explain its changes."
       : !S.data ? "Reading the repository's changes…"
       : ctx.agent?.status === "working" ? `${name} is still working. Explanations become available as soon as files change.`
       : ctx.agent?.status === "blocked" ? `${name} is waiting for your answer before it changes anything.`
       : "There are no uncommitted changes in this repository right now.";
     return v_flex().size_full().bg(c.bg).items_center().justify_center()
-      .child(emptyState(c, ic("lightbulb", 18, c.fg3), "Nothing to explain yet", body,
-        button(c, "lens-to-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build"))));
+      .child(emptyState(c, ic("lightbulb", 18, c.fg3), "Nothing to explain yet", body, toBuild));
   }
 
   summary(c, d, ex) {
@@ -149,16 +228,15 @@ export class Understand {
       .child(h_flex().mt(8).gap(8).text_size(14).line_height(1.55).text_color(c.fg2)
         .child(div().flex_none().text_color(c.fg3).child("Objective"))
         .child(div().min_w(0).child(j?.objective ?? "Not explained yet. Use “Explain these changes” below to have Claude read the diff.")))
-      .child(h_flex().mt(20).pt(16).gap(32).items_end().border_t(1).border_color(c.lineSoft)
-        .child(stat(c, "Files", String(t.files)))
-        .child(stat(c, "Lines", [div().text_color(c.success).child(`+${t.add}`), div().text_color(c.error).child(`−${t.del}`)]))
-        .child(stat(c, "Added", String(t.added)))
-        .child(stat(c, "Modified", String(t.modified)))
-        .child(stat(c, "Deleted", String(t.deleted)))
+      // The totals in one line (the same five tiles as Changes said less), and where to review them.
+      .child(h_flex().mt(20).pt(16).gap(16).items_center().border_t(1).border_color(c.lineSoft)
+        .child(div().flex_none().text_size(13).font_weight(500).text_color(c.fg).child(`${t.files} ${t.files === 1 ? "file" : "files"}`))
+        .child(plusMinus(c, t.add, t.del, 13))
+        .child(div().min_w(0).truncate().text_size(13).text_color(c.fg3).child(changeKinds(t)))
         .child(div().ml_auto().child(button(c, "lens-review", "secondary", ["Review changes", ic("arrow-right", 13)], () => setMode("review")))));
   }
 
-  explanation(c, d, ex, cx) {
+  explanation(c, d, ex, cx, earlier = false) {
     const lv = level();
     const head = h_flex().items_end().justify_between().gap(16)
       .child(v_flex()
@@ -166,23 +244,28 @@ export class Understand {
         .child(div().mt(4).text_size(13).text_color(c.fg3).child("Pick a level. Explanations are written on demand from the real diff")))
       .child(div().w(288).flex_none().child(segmented(c, "lens-level", LEVELS, lv, (id) => setLevel(id))));
     let body;
-    if (this.preparing && (!ex || ex.status !== "loading")) body = this.loading(c, "Collecting the diff…");
+    if (this.prep.explain > 0 && (!ex || ex.status !== "loading")) body = this.loading(c, "Collecting the diff…");
     else if (!ex) {
       body = v_flex().mt(20).gap(12).rounded(12).border(1).border_color(c.lineSoft).bg(c.surface).p(20)
         .child(h_flex().gap(8).items_center().child(ic("lightbulb", 16, c.fg3)).child(div().text_size(14).font_weight(500).text_color(c.fg).child(`Explain ${d.totals.files} changed file${d.totals.files === 1 ? "" : "s"} at ${LEVELS.find((l) => l.id === lv).label.toLowerCase()} level`)))
         .child(div().text_size(13).line_height(1.55).text_color(c.fg3).child("Claude Code reads the uncommitted diff (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. This uses your Claude plan and takes up to a minute."))
         .child(h_flex().gap(8)
           .child(button(c, "lens-explain", "primary", ["Explain these changes"], (_e, cx) => this.explain(cx), { size: "md" })));
-      if (this.prepError) body = body.child(div().text_size(12).text_color(c.error).child(this.prepError));
     } else if (ex.status === "loading") body = this.loading(c, "Claude is reading the diff and the repository…");
     else if (ex.status === "error") {
       body = v_flex().mt(20).gap(10).rounded(12).border(1).border_color(A(c.error, 0.25)).bg(A(c.error, 0.05)).p(16)
-        .child(div().text_size(13).font_weight(500).text_color(c.error).child("The explanation couldn't be generated"))
-        .child(div().text_size(13).text_color(c.fg2).child(ex.text))
-        .child(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); }));
+        .child(problem(c, { title: ex.title ?? "Couldn't write the explanation", body: ex.body ?? ex.text, detail: ex.detail }))
+        .child(h_flex().child(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); })));
     } else if (!ex.json) {
       body = v_flex().mt(20).gap(10).child(h_flex().child(aiBadge(c))).child(md(c, "lens-ex-raw", ex.text));
     } else body = this.sections(c, d, ex.json);
+    // An explanation of an earlier state of the diff: say so, and offer to update it.
+    if (earlier && ex?.status === "done") body = v_flex()
+      .child(h_flex().mt(20).gap(10).items_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.surface).px(12).py(8)
+        .child(ic("history", 14, c.fg3))
+        .child(div().flex_1().min_w(0).text_size(13).text_color(c.fg2).child("Written for an earlier version of these changes"))
+        .child(button(c, "lens-explain-update", "secondary", "Update", (_e, cx) => this.explain(cx))))
+      .child(body);
     return v_flex().child(head).child(body)
       .when(ex?.status === "done" && Boolean(ex.json?.approach), (e) => e.child(this.why(c, ex.json.approach)))
       .child(this.thread(c));
@@ -224,7 +307,9 @@ export class Understand {
           if (!known) return;
           this.file = known.path;
           this.region = null;
-          this.jumpLine = st.line ?? null;
+          // Models sometimes write the line as a string ("12"); annotated() scrolls to it.
+          this.jumpLine = Number(st.line) || null;
+          this.jumpPending = this.jumpLine != null;
           cx.notify();
         })
         .child(`${splitPath(st.file).name}${st.line ? `:${st.line}` : ""}`)
@@ -240,7 +325,7 @@ export class Understand {
         return h_flex().id(`concept-${i}`).h(32).px(12).gap(8).items_center().rounded_full().border(1).text_size(13).font_weight(500).cursor_pointer()
           .border_color(on ? c.w(0.16) : c.line).bg(on ? c.raised : A(c.bg, 0)).text_color(on ? c.fg : c.fg2)
           .hover((s) => s.border_color(c.line).text_color(c.fg))
-          .on_click(() => { setShared("lens.concept", k.name); showPanel("intel"); })
+          .on_click(() => { setShared("lens.learnTab", "concepts"); setShared("lens.concept", k.name); showPanel("intel"); })
           .child(done[k.name] ? ic("check", 12, c.success) : div().size(6).rounded_full().bg(c.w(0.05)))
           .child(k.name);
       })))
@@ -283,7 +368,11 @@ export class Understand {
     if (!mine.length) return div();
     return v_flex().ml(40).mt(28)
       .child(div().text_size(15).font_weight(500).text_color(c.fg).child("Your questions"))
-      .child(v_flex().mt(12).gap(12).children(mine.map((q, i) => qaCard(c, q, i))));
+      .child(v_flex().mt(12).gap(12).children(mine.map((q, i) => qaCard(c, q, i, {
+        live: this.live.has(q.key),
+        retry: (cx) => this.retryQuestion(q, cx),
+        remove: (cx) => this.removeQuestion(q, cx),
+      }))));
   }
 
   // ── Annotated code ──────────────────────────────────────────────────────────
@@ -296,7 +385,7 @@ export class Understand {
     const entry = diffOf(cx, f);
     const { dir, name } = splitPath(f.path);
     const st = FILE_STATUS[f.status];
-    const go = (by) => (_e, cx) => { this.file = files[(idx + by + files.length) % files.length].path; this.region = null; cx.notify(); };
+    const go = (by) => (_e, cx) => { this.file = files[(idx + by + files.length) % files.length].path; this.region = null; this.jumpLine = null; this.jumpPending = false; cx.notify(); };
     const header = h_flex().h(40).flex_none().pl(14).pr(6).gap(8).items_center().border_b(1).border_color(c.lineSoft)
       .child(ic("file-code-2", 13, c.fg3))
       .child(h_flex().min_w(0).flex_1().font_family(F.mono).text_size(12)
@@ -307,17 +396,30 @@ export class Understand {
       .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => { selectFile(d.root, f.path); setMode("review"); }, { label: "Open in Changes", size: 24, iconSize: 14 }));
     // Drawn in pages: a new file is one hunk of its every line, and drawing a thousand rows at
     // once took longer than Herdr allows a view (it showed "could not be re-rendered").
-    const limit = this.fileLimit?.[f.path] ?? 200;
+    let limit = this.fileLimit?.[f.path] ?? 200;
     let lines = [], total = 0;
     if (entry?.diff) {
       const del = f.status === "deleted";
+      const shown = (l) => (del ? l.sign !== "+" : l.sign !== "-");
+      // A step's file:line: the closest line the diff shows (it may cite a line just outside a
+      // hunk), drawing enough pages to reach it.
+      let best = null;
       for (const h of entry.diff.hunks) {
-        for (const l of h.lines) if (del ? l.sign !== "+" : l.sign !== "-") total++;
+        for (const l of h.lines) {
+          if (!shown(l)) continue;
+          total++;
+          const n = del ? l.old : l.new;
+          if (this.jumpPending && (best == null || Math.abs(n - this.jumpLine) < Math.abs(best.n - this.jumpLine))) best = { n, at: total };
+        }
+      }
+      if (best) {
+        this.jumpLine = best.n;
+        if (best.at > limit) { limit = best.at + 100; this.fileLimit = { ...(this.fileLimit ?? {}), [f.path]: limit }; }
       }
       outer: for (const h of entry.diff.hunks) {
         if (lines.length) lines.push({ sep: h.context || "⋯" });
         for (const l of h.lines) {
-          if (del ? l.sign === "+" : l.sign === "-") continue;
+          if (!shown(l)) continue;
           if (lines.length >= limit) break outer;
           lines.push({ n: del ? l.old : l.new, code: l.code, changed: l.sign !== " ", hunk: h });
         }
@@ -333,10 +435,12 @@ export class Understand {
       return { path: f.path, start: lines[a].n, end: lines[b].n, code: lines.slice(a, b + 1).map((x) => x.code).join("\n") };
     };
     const rows = [];
+    let jumpRow = -1;
     lines.forEach((l, i) => {
       if (l.sep) { rows.push(div().my(4).py(2).pl(56).bg(c.w(0.02)).text_size(11.5).text_color(c.fg3).child(`⋯ ${l.sep}`)); return; }
       const inSel = sel && l.n >= sel.start && l.n <= sel.end;
       const jump = this.jumpLine && l.n === this.jumpLine;
+      if (jump && jumpRow < 0) jumpRow = rows.length;
       rows.push(h_flex().id(`al-${i}`).min_w_full().flex_none().pr(12).cursor_pointer()
         .when(Boolean(inSel), (e) => e.bg(A(c.secondary, 0.08)))
         .when(!inSel && Boolean(jump), (e) => e.bg(c.w(0.05)))
@@ -345,6 +449,7 @@ export class Understand {
           const r = regionAt(i);
           this.region = sel && sel.start === r.start && sel.end === r.end ? null : r;
           this.jumpLine = null;
+          this.jumpPending = false;
           cx.notify();
         })
         .child(div().w(3).flex_none().bg(inSel ? A(c.secondary, 0.7) : l.changed ? A(c.success, 0.45) : A(c.term, 0)))
@@ -352,11 +457,16 @@ export class Understand {
         .child(highlight(c, l.code)));
       if (sel && l.n === sel.end) rows.push(this.selectionActions(c, sel));
     });
+    // Rows are the scroll area's first children once the diff is loaded (no skeleton before them).
+    if (this.jumpPending && entry?.diff && !entry.loading) {
+      this.jumpPending = false;
+      if (jumpRow >= 0) this.annotScroll.scroll_to_item(jumpRow);
+    }
     return v_flex().rounded(12).border(1).border_color(c.lineSoft).bg(c.term).overflow_hidden()
       .child(header)
-      .child(v_flex().id(`lens-annot-${f.path}`).max_h(520).py(8).overflow_y_scrollbar().font_family(F.mono).text_size(12).line_height(1.75)
+      .child(v_flex().id(`lens-annot-${f.path}`).max_h(520).py(8).overflow_y_scrollbar().track_scroll(this.annotScroll).font_family(F.mono).text_size(12).line_height(1.75)
         .when(!entry || entry.loading, (e) => e.child(div().p(14).child(skeleton(c, 5))))
-        .when(Boolean(entry?.error), (e) => e.child(div().p(14).text_size(12).text_color(c.error).child(entry.error)))
+        .when(Boolean(entry?.error), (e) => e.child(div().p(14).font_family(F.sans).child(problem(c, humanizeGit(entry.error, "show this file's changes"), { size: 12 }))))
         .children(rows)
         .when(shownCount < total, (e) => e.child(h_flex().id("lens-annot-more").mx(12).mt(6).h(30).gap(6).justify_center().items_center().rounded(8)
           .border(1).border_color(c.lineSoft).font_family(F.sans).text_size(12).font_weight(500).text_color(c.fg3).cursor_pointer()
@@ -411,14 +521,14 @@ export class Understand {
         .child(iconButton(c, "lens-dismiss-code", "x", (_e, cx) => { this.codeKey = null; cx.notify(); }, { label: "Dismiss", size: 24, iconSize: 13 })))
       .child(div().mt(10)
         .when(a.status === "loading", (e) => e.child(skeleton(c, 3)))
-        .when(a.status === "error", (e) => e.child(div().text_size(13).text_color(c.error).child(a.text)))
+        .when(a.status === "error", (e) => e.child(problem(c, a)))
         .when(a.status === "done", (e) => e.child(md(c, `lens-code-${key.length}-${hash(key)}`, a.text, 13))));
   }
 
   // ── Composer (explain target) ───────────────────────────────────────────────
 
   composer(c, cx) {
-    const busy = this.preparing;
+    const busy = this.prep.ask > 0;
     return v_flex().flex_none().px(16).pb(14).pt(8).bg(c.bg)
       .child(v_flex().rounded(12).border(1).border_color(c.line).bg(c.surface)
         .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
@@ -448,15 +558,24 @@ export function annotatable(files) {
     .sort((a, b) => Number(DOCS.test(a.path)) - Number(DOCS.test(b.path)) || (b.add + b.del) - (a.add + a.del));
 }
 
-export function qaCard(c, q, i) {
+/** One asked question and its answer. `live`: asked since this view started, so a missing
+ *  answer is still coming; otherwise it was lost (Herdr reloaded before Claude finished; only
+ *  finished answers are saved) and the card offers to ask again instead of spinning forever. */
+export function qaCard(c, q, i, { live = false, retry = null, remove = null } = {}) {
   const a = ai.answer(q.key);
+  const waiting = a?.status === "loading" || (!a && live);
+  const lost = !a && !live;
+  const actions = (label) => h_flex().mt(10).gap(8)
+    .when(Boolean(retry), (e) => e.child(button(c, `qa-retry-${i}`, "secondary", [ic("refresh-cw", 12), label], (_e, cx) => retry(cx))))
+    .when(Boolean(remove), (e) => e.child(button(c, `qa-remove-${i}`, "ghost", "Remove", (_e, cx) => remove(cx))));
   return v_flex().rounded(12).border(1).border_color(c.lineSoft).bg(A(c.surface, 0.6))
     .child(h_flex().gap(10).items_start().px(16).py(10).border_b(1).border_color(c.lineSoft)
       .child(div().font_family(F.mono).text_size(13).font_weight(500).text_color(c.fg).child("?"))
       .child(div().flex_1().text_size(13).font_weight(500).line_height(1.5).text_color(c.fg).child(q.q)))
     .child(v_flex().px(16).py(12)
-      .when(!a || a.status === "loading", (e) => e.child(h_flex().mb(10).gap(8).items_center().text_size(12).text_color(c.fg3).child(spinner(c, c.fg3)).child("Reading the diff…")).child(skeleton(c, 3)))
-      .when(a?.status === "error", (e) => e.child(div().text_size(13).text_color(c.error).child(a.text)))
+      .when(waiting, (e) => e.child(h_flex().mb(10).gap(8).items_center().text_size(12).text_color(c.fg3).child(spinner(c, c.fg3)).child("Claude is answering…")).child(skeleton(c, 3)))
+      .when(lost, (e) => e.child(div().text_size(13).line_height(1.5).text_color(c.fg3).child("This answer was lost: Herdr reloaded Agent Lens before Claude finished. Ask again to get a new one.")).child(actions("Ask again")))
+      .when(a?.status === "error", (e) => e.child(problem(c, a)).child(actions("Try again")))
       .when(a?.status === "done", (e) => e
         .child(md(c, `lens-qa-${i}-${hash(q.key)}`, a.text, 13))
         .child(h_flex().mt(10).gap(8).items_center().child(aiBadge(c))

@@ -8,12 +8,16 @@ import { A } from "./kit.js";
 
 export const ROW_H = 26; // fixed, so the lines of one row meet the next (VS Code's graph: one line per commit)
 const LANE_W = 12;
-const MAX_LANES = 8; // wider graphs are clipped (rare, and the panel is narrow)
+const MAX_LANES = 8; // columns drawn; wider graphs fold their extra lanes into the last one
 const LINE = 1.5;
 const R = 6; // elbow corner radius
+/** The color of the folded column (lanes past MAX_LANES - 1, drawn together in a neutral color). */
+export const FOLD = -1;
 
 /** Lane colors, cycled: the first line of work (where HEAD is) gets pink. */
 export const laneColors = (c) => [c.primary, c.secondary, c.tertiary, c.coral, c.success, c.done, c.champagne];
+/** A lane's color by its number (FOLD: neutral). */
+export const laneTint = (c, n) => { if (n === FOLD) return c.fg3; const p = laneColors(c); return p[n % p.length]; };
 
 /**
  * Rows for commits in topological order (each { sha, parents }). A row says where its dot is
@@ -64,15 +68,53 @@ export function layoutGraph(items) {
     const after = [];
     lanes.forEach((s, j) => { if (s) after.push({ lane: j, color: colors[j] }); });
     const width = Math.max(col + 1, before.length, lanes.length, ...mergeIn.map((m) => m.lane + 1), ...forkOut.map((f) => f.lane + 1));
-    rows.push({ col, color, top: !tip, down, mergeIn, forkOut, through, after, width, merge: ps.length > 1 });
+    rows.push({ col, color, top: !tip, down, mergeIn, forkOut, through, after, width, merge: ps.length > 1, folded: false });
   }
-  return rows;
+  let widest = 1;
+  for (const r of rows) if (r.width > widest) widest = r.width;
+  return widest > MAX_LANES ? foldRows(rows) : rows;
+}
+
+/**
+ * Too many lanes for the panel (every branch tip of a big repository is one): the first
+ * MAX_LANES - 1 lanes stay as they are and every lane past them is drawn as one neutral column,
+ * so a commit is never drawn on another line of work's lane, and nothing is built outside the
+ * columns shown. Commits on folded lanes sit on that column (`folded`, a neutral dot).
+ */
+function foldRows(rows) {
+  const F = MAX_LANES - 1;
+  const fold = (list, skip) => {
+    const out = [], seen = new Set();
+    for (const p of list) {
+      const lane = p.lane < F ? p.lane : F;
+      if (lane === skip || seen.has(lane)) continue;
+      seen.add(lane);
+      out.push({ lane, color: lane === F ? FOLD : p.color });
+    }
+    return out;
+  };
+  return rows.map((r) => {
+    const folded = r.col >= F, col = folded ? F : r.col;
+    const out = {
+      ...r, col, folded, color: folded ? FOLD : r.color, width: Math.min(r.width, MAX_LANES),
+      mergeIn: fold(r.mergeIn, col), forkOut: fold(r.forkOut, col), through: fold(r.through, col), after: fold(r.after, null),
+    };
+    if (folded) {
+      // Other folded lanes run through this column: they meet the dot from above and leave below.
+      const inFold = (list) => list.some((p) => p.lane >= F);
+      if (inFold(r.through) || inFold(r.mergeIn)) out.top = true;
+      if (inFold(r.through) || inFold(r.forkOut)) out.down = true;
+    }
+    return out;
+  });
 }
 
 export const graphWidth = (rows) => Math.min(MAX_LANES, Math.max(1, ...rows.map((r) => r.width))) * LANE_W + 4;
 
 const x = (lane) => 2 + lane * LANE_W + LANE_W / 2;
-const tint = (c, n) => { const p = laneColors(c); return p[n % p.length]; };
+const tint = laneTint;
+/** A line's color: lanes at 75%, the folded column fainter. */
+const lineColor = (c, n) => A(tint(c, n), n === FOLD ? 0.45 : 0.75);
 
 const vline = (color, lane, top, h) => div().absolute().left(x(lane) - LINE / 2).top(top).w(LINE).h(h).bg(color);
 
@@ -95,14 +137,15 @@ function elbowOut(color, from, to, H) {
  */
 export function graphCell(c, row, width, { kind = "pushed", head = false } = {}) {
   const H = ROW_H, col = Math.min(row.col, MAX_LANES - 1);
-  const color = tint(c, row.color);
+  const color = tint(c, row.color), own = lineColor(c, row.color);
   const parts = [];
-  for (const t of row.through) parts.push(vline(A(tint(c, t.color), 0.75), t.lane, 0, H));
-  for (const m of row.mergeIn) parts.push(elbowIn(A(tint(c, m.color), 0.75), m.lane, col, H));
-  for (const f of row.forkOut) parts.push(elbowOut(A(tint(c, f.color), 0.75), col, f.lane, H));
-  if (row.top) parts.push(vline(A(color, 0.75), col, 0, H / 2));
-  if (row.down) parts.push(vline(A(color, 0.75), col, H / 2, H / 2));
-  const size = head ? 10 : row.merge ? 6 : 8;
+  // Rows are folded to the columns shown (layoutGraph), so every piece here is visible.
+  for (const t of row.through) parts.push(vline(lineColor(c, t.color), t.lane, 0, H));
+  for (const m of row.mergeIn) parts.push(elbowIn(lineColor(c, m.color), m.lane, col, H));
+  for (const f of row.forkOut) parts.push(elbowOut(lineColor(c, f.color), col, f.lane, H));
+  if (row.top) parts.push(vline(own, col, 0, H / 2));
+  if (row.down) parts.push(vline(own, col, H / 2, H / 2));
+  const size = head ? 10 : row.merge || row.folded ? 6 : 8;
   let dotEl = div().absolute().left(x(col) - size / 2).top(H / 2 - size / 2).size(size).rounded_full();
   if (kind === "local") dotEl = dotEl.bg(c.side).border(2).border_color(color);
   else if (kind === "incoming") dotEl = dotEl.bg(c.side).border(2).border_color(c.warning);
@@ -115,5 +158,5 @@ export function graphCell(c, row, width, { kind = "pushed", head = false } = {})
 /** The lanes still open below a row: drawn beside an opened commit's details so lines don't break. */
 export function graphContinue(c, row, width) {
   return div().absolute().left(0).top(0).bottom(0).w(width).overflow_hidden()
-    .children(row.after.filter((a) => a.lane < MAX_LANES).map((a) => div().absolute().left(x(a.lane) - LINE / 2).top(0).bottom(0).w(LINE).bg(A(tint(c, a.color), 0.75))));
+    .children(row.after.filter((a) => a.lane < MAX_LANES).map((a) => div().absolute().left(x(a.lane) - LINE / 2).top(0).bottom(0).w(LINE).bg(lineColor(c, a.color))));
 }

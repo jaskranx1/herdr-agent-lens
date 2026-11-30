@@ -6,12 +6,13 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, Popover, Popup } from "gpui-base";
 import { checking, run, pickFolder, shared, layout } from "herdr";
-import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe } from "./kit.js";
+import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe, details } from "./kit.js";
+import { humanizeGit, humanizeError } from "./humanize.js";
 import { panelOpen, panelChild, setMode } from "./ctx.js";
 import { selectFile } from "./store.js";
 import { age } from "./perf.js";
-import { sync, refreshSync, pollSync, syncState, unsafeRoot, riskyFiles, isStaged, isUnstaged, isConflict, loadLog, moreLog, setLogScope, detailOf, loadBranches, loadPr, loadStashes, loadPrs, listOf, ghUrl, openUrl, act, checkGhAuth, repoNameFor, homeLike, validRemoteUrl } from "./gitsync.js";
-import { layoutGraph, graphWidth, graphCell, graphContinue, laneColors, ROW_H } from "./graph.js";
+import { sync, refreshSync, pollSync, syncState, unsafeRoot, riskyFiles, isStaged, isUnstaged, isConflict, loadLog, moreLog, setLogScope, detailOf, loadBranches, loadPr, loadStashes, loadPrs, listOf, ghUrl, openUrl, act, checkGhAuth, repoNameFor, homeLike, validRemoteUrl, MAX_LOG } from "./gitsync.js";
+import { graphCell, graphContinue, laneTint, ROW_H } from "./graph.js";
 
 const visible = () => panelOpen() && panelChild() === "changes";
 const SECTIONS = { merge: true, staged: true, changes: true, graph: true, branches: false, stashes: false, github: false };
@@ -96,11 +97,26 @@ export class GitPanel {
     cx.notify();
   }
 
+  /** Arms a two-click action (Discard?, Delete?): the second click must come within 4 seconds. */
+  arm(key, cx) {
+    const at = Date.now();
+    this.confirm = key;
+    this.confirmAt = at;
+    cx.notify();
+    cx.timer.after(4000, (cx) => { if (this.confirm === key && this.confirmAt === at) { this.confirm = null; cx.notify(); } });
+  }
+
+  /** A short note in the message area (not an error). */
+  note(cx, text) {
+    sync().msg = { kind: "info", text, at: Date.now() };
+    cx.notify();
+  }
+
   commit(cx, what, extra = {}) {
     const message = this.msg.value().trim();
     if (sync().busy) return;
-    act(cx, what, { message, ...extra });
-    if (message) this.msg.set_value("");
+    // The message stays until the commit is made: a refused one (private files, a hook) keeps it.
+    act(cx, what, { message, ...extra, done: (res) => { if (res.committed && message && this.msg.value().trim() === message) this.msg.set_value(""); } });
   }
 
   publish(cx) {
@@ -125,13 +141,22 @@ export class GitPanel {
   /** What the main button does now (VS Code's action button). */
   primary() {
     const S = sync(), st = S.st;
-    if (st.files.length || !st.oid) return { icon: "check", label: "Commit", run: (cx) => this.commit(cx, "commit"), menu: st.files.length > 0, off: !st.files.length || riskyFiles(this.going()).length > 0 };
+    if (st.files.length || !st.oid) return { icon: "check", label: "Commit", commit: true, run: (cx) => this.commit(cx, "commit"), menu: st.files.length > 0, off: !st.files.length || riskyFiles(this.going()).length > 0 };
     if (!S.remotes.length || st.detached) return { icon: "check", label: "Commit", off: true };
-    if (!st.upstream) return { icon: "cloud-upload", label: "Publish branch", run: (cx) => act(cx, "push") };
+    if (!st.upstream || st.gone) return { icon: "cloud-upload", label: "Publish branch", run: (cx) => act(cx, "push") };
     if (st.ahead || st.behind) return { icon: "refresh-cw", label: `Sync changes${st.behind ? ` ${st.behind}↓` : ""}${st.ahead ? ` ${st.ahead}↑` : ""}`, run: (cx) => act(cx, "sync") };
     return { icon: "check", label: "Commit", off: true };
   }
-  main(cx) { const p = this.primary(); if (!p.off && p.run && !sync().busy) p.run(cx); }
+  /** Enter in the message box and the title bar's ✓: commit, never push or pull. With nothing to
+   *  commit they say so; the big button below still does Sync / Publish when that's what it shows. */
+  main(cx) {
+    const S = sync(), st = S.st;
+    if (!st || S.busy) return;
+    const p = this.primary();
+    if (p.commit && !p.off) return p.run(cx);
+    if (st.files.length) return; // held back (private files): the notice above the button says why
+    this.note(cx, p.run ? `Nothing to commit. To push or pull, use “${p.label}” below.` : "Nothing to commit.");
+  }
 
   /** The files a commit would take: the staged ones, or all of them when none are staged. */
   going() {
@@ -153,7 +178,12 @@ export class GitPanel {
     const S = sync();
     let body;
     if (S.error === "no-folder" || S.error === "not-a-repo") body = this.noRepo(c, cx, S.error);
-    else if (!S.st) body = S.error ? this.empty(c, "Couldn't read git", S.error) : v_flex().p(16).child(skeleton(c, 4));
+    else if (!S.st) {
+      // A status read that failed: git's words, in plain ones, and a way to read it again.
+      const h = S.error && humanizeGit(S.error, "read this repository", { remote: S.gh ? "GitHub" : "the remote" });
+      body = h ? this.empty(c, h.title, h.body, h.detail, button(c, "lens-git-reread", "secondary", [ic("refresh-cw", 12), "Try again"], (_e, cx) => refreshSync(cx, 0)))
+        : v_flex().p(16).child(skeleton(c, 4));
+    }
     else body = this.view(c, cx);
     // The quick pick floats under the title bar, over the list (VS Code's command input): it
     // takes no room, so nothing below it moves.
@@ -164,8 +194,8 @@ export class GitPanel {
       .child(v_flex().id("lens-git-body").flex_1().min_h(0).overflow_y_scrollbar().pb(16).child(body));
   }
 
-  empty(c, title, text) {
-    return div().pt(40).px(16).child(emptyState(c, ic("folder-git-2", 20), title, text));
+  empty(c, title, text, detail = null, action = null) {
+    return div().pt(40).px(16).child(emptyState(c, ic("folder-git-2", 20), title, text, action, detail));
   }
 
   /** VS Code's welcome view: no repository here, so Initialize or Clone. */
@@ -178,7 +208,7 @@ export class GitPanel {
       .child(para(why === "no-folder"
         ? "This tab has no folder open. You can clone a repository, which opens it as a new project."
         : canInit
-          ? "The folder currently open doesn't have a git repository. You can initialize a repository which will enable source control features powered by Git."
+          ? "This folder isn't a git repository yet. Initialize one to track changes, commit and push from here."
           : "This is your home folder, so Agent Lens won't make it a repository. Open a project folder in a tab, or clone a repository."))
       .when(canInit, (e) => e.child(wide("lens-git-init", "folder-plus", S.busy === "init" ? "Initializing…" : "Initialize Repository", (_e, cx) => act(cx, "init"))))
       .child(para("You can directly clone a repository from a URL or from your GitHub account."))
@@ -193,24 +223,26 @@ export class GitPanel {
     const tool = (id, icon, label, on, enabled = true) => iconButton(c, id, icon, (_e, cx) => { if (enabled && !busy) on(cx); }, { size: 24, iconSize: 14, label });
     const ready = st && !S.error && !unsafeRoot();
     const bar = h_flex().flex_none().h(32).pl(14).pr(8).gap(2).items_center()
-      .child(div().flex_1().text_size(11).font_weight(600).text_color(c.fg2).child("SOURCE CONTROL"))
-      .when(ready, (e) => e.child(tool("lens-git-t-commit", "check", "Commit", (cx) => this.main(cx), !this.primary().off)))
+      .child(div().flex_1().text_size(12).font_weight(500).text_color(c.fg2).child("Source control"))
+      .when(ready, (e) => e.child(tool("lens-git-t-commit", "check", "Commit", (cx) => this.main(cx))))
       .when(ready && S.remotes.length > 0, (e) => e
-        .child(tool("lens-git-t-fetch", "refresh-cw", "Fetch (check GitHub for new commits)", (cx) => act(cx, "fetch")))
-        .when(Boolean(st.upstream), (x) => x.child(tool("lens-git-t-pull", "arrow-down", st.behind ? `Pull ${st.behind}` : "Pull", (cx) => act(cx, st.ahead && st.behind ? "rebase" : "pull"))))
-        .when(!st.detached && Boolean(st.oid), (x) => x.child(tool("lens-git-t-push", "arrow-up", st.upstream ? (st.ahead ? `Push ${st.ahead}` : "Push") : "Publish branch", (cx) => act(cx, "push")))))
+        .child(tool("lens-git-t-fetch", "refresh-cw", `Fetch (check ${S.gh ? "GitHub" : "the remote"} for new commits)`, (cx) => act(cx, "fetch")))
+        .when(Boolean(st.upstream) && !st.gone, (x) => x.child(tool("lens-git-t-pull", "arrow-down", st.behind ? `Pull ${st.behind}` : "Pull", (cx) => act(cx, st.ahead && st.behind ? "rebase" : "pull"))))
+        .when(!st.detached && Boolean(st.oid), (x) => x.child(tool("lens-git-t-push", "arrow-up", st.upstream && !st.gone ? (st.ahead ? `Push ${st.ahead}` : "Push") : "Publish branch", (cx) => act(cx, "push")))))
       .child(this.moreButton(c, cx));
     // The branch, like VS Code's status bar item: click for the branch list.
+    const fetchNote = S.autoFetch.error ? `\nThe last automatic check for new commits failed. ${S.autoFetch.error}` : "";
     const repo = ready && h_flex().id("lens-git-repo").flex_none().h(24).mx(8).px(6).gap(6).items_center().rounded(4).cursor_pointer()
       .hover((s) => s.bg(c.w(0.04)))
-      .tooltip(S.remotes.length ? (S.fetchedAt ? `Last fetched ${ago(Date.now() - S.fetchedAt)} ago` : "Never fetched") : "Not connected to a remote")
+      .tooltip(S.remotes.length ? `${S.fetchedAt ? `Last fetched ${ago(Date.now() - S.fetchedAt)} ago` : "Never fetched"}${fetchNote}` : "Not connected to a remote")
       .on_click((_e, cx) => { if (!this.sec.branches) this.toggle("branches", cx); })
       .child(ic("git-branch", 13, c.fg3))
       .child(div().min_w(0).truncate().font_family(F.mono).text_size(12).font_weight(500).text_color(c.fg)
-        .child(st.detached ? `detached at ${(st.oid ?? "").slice(0, 7)}` : st.head))
+        .child(st.detached ? `${(st.oid ?? "").slice(0, 7)} (no branch)` : st.head))
       .when(Boolean(st.upstream) && (st.ahead > 0 || st.behind > 0), (e) => e.child(div().flex_none().font_family(F.mono).text_size(11).text_color(c.fg2)
         .child(`${st.behind}↓ ${st.ahead}↑`)))
-      .when(Boolean(st.upstream) && !st.ahead && !st.behind, (e) => e.child(ic("cloud-check", 13, c.success)))
+      .when(Boolean(st.upstream) && !st.gone && !st.ahead && !st.behind, (e) => e.child(ic("cloud-check", 13, c.success)))
+      .when(Boolean(st.gone), (e) => e.child(ic("triangle-alert", 13, c.warning)))
       .when(!st.upstream && Boolean(st.oid) && !st.detached, (e) => e.child(ic("cloud-upload", 13, c.fg3)))
       .child(div().flex_1())
       .child(ic("chevron-down", 12, c.fg3));
@@ -318,17 +350,23 @@ export class GitPanel {
         .child(staged ? "Commits only the staged changes." : "Nothing staged: Commit takes every change (like VS Code's smart commit).")))
       .when(risky.length > 0, (e) => e.child(this.notice(c, c.error, "triangle-alert", "Private files in this change",
         `${risky.slice(0, 4).join(", ")}${risky.length > 4 ? ` and ${risky.length - 4} more` : ""} look like keys, passwords or history. Add them to .gitignore (or unstage them) before committing.`)))
-      .when(state.id === "detached", (e) => e.child(this.notice(c, c.warning, "triangle-alert", state.title, state.body)))
+      .when(state.id === "detached" || state.id === "gone", (e) => e.child(this.notice(c, c.warning, "triangle-alert", state.title, state.body)))
       .when(Boolean(S.msg), (e) => e.child(this.message(c, cx)));
   }
 
   message(c, cx) {
-    const m = sync().msg, err = m.kind === "error";
-    const col = err ? c.error : c.success;
+    const m = sync().msg, err = m.kind === "error", info = m.kind === "info";
+    const col = err ? c.error : info ? c.fg3 : c.success;
+    // Try the same thing again (fetch, pull, push): the action the failure came from.
+    const again = { fetch: "Fetch again", pull: "Pull again", push: "Push again" }[m.retry];
     return h_flex().p(8).gap(8).items_start().rounded(6).border(1).border_color(A(col, 0.25)).bg(A(col, 0.06))
-      .child(div().mt(1).child(ic(err ? "circle-alert" : "circle-check", 13, col)))
-      .child(div().flex_1().min_w(0).text_size(11.5).line_height(1.45).text_color(c.fg2).child(m.text))
+      .child(div().mt(1).child(ic(err ? "circle-alert" : info ? "info" : "circle-check", 13, col)))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .when(Boolean(m.title), (e) => e.child(div().text_size(12).font_weight(600).line_height(1.4).text_color(err ? c.error : c.fg).child(m.title)))
+        .child(div().text_size(11.5).line_height(1.45).text_color(c.fg2).child(m.text))
+        .when(Boolean(m.detail), (e) => e.child(details(c, m.detail, 10.5).mt(2))))
       .when(m.retry === "rebase", (e) => e.child(button(c, "lens-git-rebase", "warm", "Pull with rebase", (_e, cx) => act(cx, "rebase"))))
+      .when(Boolean(again) && err, (e) => e.child(button(c, "lens-git-retry", "secondary", again, (_e, cx) => act(cx, m.retry), { disabled: Boolean(sync().busy) })))
       .when(Boolean(m.action), (e) => e.child(button(c, "lens-git-msg-act", "secondary", m.action.label, (_e, cx) => act(cx, m.action.what, m.action.opts))))
       // After Clone: VS Code's "Would you like to open the cloned repository?"
       .when(Boolean(m.open), (e) => e.child(v_flex().gap(4)
@@ -339,7 +377,7 @@ export class GitPanel {
 
   // ── Sections ───────────────────────────────────────────────────────────────
 
-  /** A VS Code section header: chevron, CAPS title, actions (on hover, or always), count. */
+  /** A VS Code section header: chevron, sentence-case title, actions (on hover, or always), count. */
   header(c, cx, id, title, { count, actions = [], always = false, extra } = {}) {
     const open = this.sec[id], key = `sec:${id}`;
     const show = always || this.hover === key;
@@ -348,7 +386,7 @@ export class GitPanel {
       .on_hover((h, cx) => this.setHover(h, key, cx))
       .on_click((_e, cx) => this.toggle(id, cx))
       .child(ic(open ? "chevron-down" : "chevron-right", 13, c.fg3))
-      .child(div().flex_none().text_size(11).font_weight(600).text_color(c.fg2).child(title.toUpperCase()))
+      .child(div().flex_none().text_size(12).font_weight(500).text_color(c.fg2).child(title))
       .when(Boolean(extra), (e) => e.child(extra))
       .child(div().flex_1())
       .when(show, (e) => e.children(actions))
@@ -392,7 +430,7 @@ export class GitPanel {
         this.rowAction(c, "lens-git-review-all", "git-compare-arrows", "Review All Changes", () => setMode("review")),
         this.confirm === ck
           ? this.confirmChip(c, "lens-git-discard-all-ok", "Discard all?", (cx) => !busy && act(cx, "discard", { all: true }))
-          : this.rowAction(c, "lens-git-discard-all", "undo-2", "Discard All Changes", (cx) => { this.confirm = ck; cx.notify(); }),
+          : this.rowAction(c, "lens-git-discard-all", "undo-2", "Discard All Changes", (cx) => this.arm(ck, cx)),
         this.rowAction(c, "lens-git-stage-all", "plus", "Stage All Changes", (cx) => !busy && act(cx, "stage", { all: true })),
       ] : [];
     const shown = files.slice(0, MAX_ROWS);
@@ -422,7 +460,7 @@ export class GitPanel {
       : [
         asking
           ? this.confirmChip(c, `lens-gf-dok-${i}`, f.xy === "??" ? "Delete?" : "Discard?", (cx) => !busy && act(cx, "discard", { files: [f] }))
-          : this.rowAction(c, `lens-gf-d-${i}`, "undo-2", f.xy === "??" ? "Delete this new file" : "Discard Changes", (cx) => { this.confirm = key; cx.notify(); }),
+          : this.rowAction(c, `lens-gf-d-${i}`, "undo-2", f.xy === "??" ? "Delete this new file" : "Discard Changes", (cx) => this.arm(key, cx)),
         this.rowAction(c, `lens-gf-s-${i}`, "plus", "Stage Changes", (cx) => !busy && act(cx, "stage", { files: [f] })),
       ];
     let nameEl = div().flex_none().max_w(180).truncate().text_size(13).text_color(s.col).child(folder ? `${name}/` : name);
@@ -447,7 +485,8 @@ export class GitPanel {
     const scope = h_flex().id("lens-git-scope").h(18).px(6).ml(6).gap(4).items_center().rounded(4).cursor_pointer()
       .border(1).border_color(c.lineSoft).text_size(10.5).font_weight(500).text_color(c.fg3)
       .hover((s) => s.text_color(c.fg).bg(c.w(0.05)))
-      .tooltip(all ? "Showing every branch. Click for the current branch only." : "Showing the current branch. Click for every branch.")
+      .tooltip(all ? "Showing every branch. Click for the current branch only."
+        : `Showing the current branch${L.auto ? " (this repository has many branches)" : ""}. Click for every branch.`)
       .on_mouse_down("left", stop)
       .on_click((e, cx) => { cx.stop_propagation(); setLogScope(cx, all ? "branch" : "all"); cx.notify(); })
       .child(ic("git-branch", 10)).child(all ? "All" : "Current");
@@ -456,19 +495,20 @@ export class GitPanel {
     if (!this.sec.graph) return head;
     loadLog(cx);
     if (!L.items.length) return v_flex().child(head).child(div().px(16).child(L.loading ? skeleton(c, 4) : div()));
-    // The tree is laid out once per load, not on every redraw.
-    if (this.graphFor !== L.items) { this.graphFor = L.items; this.rows = layoutGraph(L.items); this.gw = graphWidth(this.rows); }
+    // The tree (L.rows, L.gw) is laid out when its commits change (gitsync.js), not on a redraw.
     const ring = (col) => div().size(8).flex_none().rounded_full().border(1.5).border_color(col);
     const legend = h_flex().pl(26).pr(8).pb(4).gap(10).flex_wrap().text_size(10.5).text_color(c.fg3)
       .child(h_flex().gap(4).items_center().child(div().size(8).rounded_full().bg(c.fg3)).child("pushed"))
       .child(h_flex().gap(4).items_center().child(ring(c.fg3)).child("not pushed"))
       .when(L.incoming.size > 0, (e) => e.child(h_flex().gap(4).items_center().child(ring(c.warning)).child("to pull")));
     return v_flex().child(head).child(legend)
-      .child(v_flex().pl(10).children(L.items.map((x, i) => this.commitRow(c, cx, x, this.rows[i]))))
-      .when(L.more, (e) => e.child(h_flex().id("lens-git-more").h(24).pl(26).items_center().cursor_pointer().text_size(11.5).text_color(c.fg3)
+      .child(v_flex().pl(10).children(L.items.map((x, i) => this.commitRow(c, cx, x, L.rows[i]))))
+      .when(L.more && L.limit < MAX_LOG, (e) => e.child(h_flex().id("lens-git-more").h(24).pl(26).items_center().cursor_pointer().text_size(11.5).text_color(c.fg3)
         .hover((s) => s.text_color(c.fg).bg(c.w(0.03)))
         .on_click((_e, cx) => moreLog(cx))
-        .child(L.loading ? "Loading…" : "Load more commits…")));
+        .child(L.loading ? "Loading…" : "Load more commits…")))
+      .when(L.more && L.limit >= MAX_LOG, (e) => e.child(div().pl(26).pr(8).py(4).text_size(11).text_color(c.fg3)
+        .child(`Showing the latest ${MAX_LOG} commits. For older history, use git log in a terminal.`)));
   }
 
   kindOf(x) {
@@ -496,14 +536,18 @@ export class GitPanel {
         if (synced) S.remotes.forEach((m2) => used.add(`${m2.name}/${r}`));
       }
     }
-    return out.slice(0, 2).map((b) => {
-      const col = b.tag ? c.champagne : laneColor;
-      return h_flex().h(16).px(5).gap(3).flex_none().items_center().rounded(8).max_w(120)
-        .bg(b.remote ? A(col, 0.18) : col).text_color(b.remote ? col : c.side).font_family(F.mono).text_size(10).font_weight(500)
-        .child(ic(b.tag ? "tag" : b.remote ? "cloud" : b.head ? "circle-check" : "git-branch", 10))
-        .child(div().truncate().child(b.name))
-        .when(Boolean(b.synced), (e) => e.child(ic("cloud", 10)));
-    });
+    // One quiet label (an outline in the lane's color, a count for the rest): two solid pills
+    // used to push the commit's subject out of the row entirely. It gives way before the subject.
+    if (!out.length) return [];
+    const b = out.find((x) => x.head) ?? out[0];
+    const col = b.tag ? c.champagne : b.remote ? c.fg3 : laneColor;
+    const more = out.length - 1;
+    return [h_flex().min_w(0).max_w(112).h(18).px(5).gap(4).items_center().rounded(4).border(1).border_color(A(col, 0.35))
+      .text_color(col).font_family(F.mono).text_size(10.5)
+      .tooltip(out.map((x) => x.name).join("\n"))
+      .child(ic(b.tag ? "tag" : b.remote ? "cloud" : b.head ? "circle-check" : "git-branch", 10))
+      .child(div().min_w(0).truncate().child(b.name))
+      .when(more > 0, (e) => e.child(div().flex_none().text_color(c.fg3).child(`+${more}`)))];
   }
 
   commitRow(c, cx, x, row) {
@@ -511,18 +555,20 @@ export class GitPanel {
     const open = this.open.has(x.sha);
     const kind = this.kindOf(x);
     const head = x.sha === S.st.oid;
-    const laneColor = laneColors(c)[row.color % laneColors(c).length];
+    const laneColor = laneTint(c, row.color);
     const tip = kind === "local" ? "Committed here, not pushed yet" : kind === "incoming" ? "On the remote, not pulled yet" : "Pushed";
+    // A row with a branch label leaves out the author (it's in the tooltip): the subject comes first.
+    const badges = this.refBadges(c, x, laneColor);
     let el = v_flex()
       .child(h_flex().id(`lens-c-${x.sha}`).h(ROW_H).pr(8).gap(6).items_center().cursor_pointer()
         .when(open, (e) => e.bg(c.w(0.04))).hover((s) => s.bg(c.w(0.04)))
         .tooltip(`${x.subject}\n${x.short} · ${x.author} · ${ago(Date.now() - x.at)} ago\n${tip}${head ? " · you are here" : ""}`)
         .on_click((_e, cx) => { open ? this.open.delete(x.sha) : this.open.add(x.sha); cx.notify(); })
-        .child(graphCell(c, row, this.gw, { kind, head }))
-        .child(h_flex().min_w(0).flex_1().gap(6).items_center().overflow_hidden()
-          .child(div().min_w(0).truncate().text_size(13).font_weight(head ? 700 : 400).text_color(kind === "incoming" ? c.fg2 : c.fg).child(x.subject))
-          .child(div().flex_none().max_w(90).truncate().text_size(11).text_color(c.fg3).child(x.author)))
-        .children(this.refBadges(c, x, laneColor)));
+        .child(graphCell(c, row, S.log.gw, { kind, head }))
+        .child(h_flex().min_w(72).flex_1().gap(6).items_center().overflow_hidden()
+          .child(div().min_w(0).truncate().text_size(13).font_weight(head ? 500 : 400).text_color(kind === "incoming" ? c.fg2 : c.fg).child(x.subject))
+          .when(!badges.length, (e) => e.child(div().flex_none().max_w(90).truncate().text_size(11).text_color(c.fg3).child(x.author))))
+        .children(badges));
     if (open) el = el.child(this.commitDetail(c, cx, x, row));
     return el;
   }
@@ -532,12 +578,13 @@ export class GitPanel {
     const S = sync();
     const pushed = this.kindOf(x) !== "local";
     return div().relative()
-      .child(graphContinue(c, row, this.gw))
-      .child(v_flex().pl(this.gw + 6).pr(8).pt(2).pb(8).gap(4)
+      .child(graphContinue(c, row, S.log.gw))
+      .child(v_flex().pl(S.log.gw + 6).pr(8).pt(2).pb(8).gap(4)
         .child(h_flex().gap(6).items_center().text_size(11).text_color(c.fg3)
           .child(div().font_family(F.mono).child(x.short))
           .child(div().min_w(0).truncate().child(`${x.author} · ${ago(Date.now() - x.at)} ago`)))
         .when(d.loading, (e) => e.child(skeleton(c, 2)))
+        .when(!d.loading && Boolean(d.error), (e) => e.child(div().text_size(11.5).line_height(1.45).text_color(c.fg3).child(`Couldn't read this commit's details. ${humanizeError(d.error, "read the commit").body}`)))
         .when(!d.loading && Boolean(d.body) && d.body !== x.subject, (e) => e.child(div().text_size(11.5).line_height(1.5).text_color(c.fg2).child(d.body)))
         .when(!d.loading && d.files.length > 0, (e) => e.child(v_flex().children(d.files.slice(0, 30).map((f) => {
           const { dir, name } = splitPath(f.path);
@@ -552,8 +599,8 @@ export class GitPanel {
         .child(h_flex().gap(4).flex_wrap()
           // VS Code's Graph commit actions.
           .child(button(c, `lens-c-co-${x.sha}`, "ghost", [ic("log-in", 12), "Checkout (Detached)"], (_e, cx) => !S.busy && act(cx, "checkout-commit", { sha: x.sha })))
-          .child(button(c, `lens-c-br-${x.sha}`, "ghost", [ic("git-branch", 12), "Create Branch…"], (_e, cx) => this.ask(cx, { title: `New branch at ${x.short}`, hint: "Please provide a new branch name", accept: (n, cx) => act(cx, "create-from", { branch: n, base: x.sha }) })))
-          .child(button(c, `lens-c-tag-${x.sha}`, "ghost", [ic("tag", 12), "Create Tag…"], (_e, cx) => this.ask(cx, { title: `Tag ${x.short}`, hint: "Please provide a tag name, like v1.0.0", accept: (n, cx) => act(cx, "tag", { name: n, at: x.sha }) })))
+          .child(button(c, `lens-c-br-${x.sha}`, "ghost", [ic("git-branch", 12), "Create Branch…"], (_e, cx) => this.ask(cx, { title: `New branch at ${x.short}`, hint: "Type a name for the new branch", accept: (n, cx) => act(cx, "create-from", { branch: n, base: x.sha }) })))
+          .child(button(c, `lens-c-tag-${x.sha}`, "ghost", [ic("tag", 12), "Create Tag…"], (_e, cx) => this.ask(cx, { title: `Tag ${x.short}`, hint: "Type a name for the tag, like v1.0.0", accept: (n, cx) => act(cx, "tag", { name: n, at: x.sha }) })))
           .child(button(c, `lens-c-cp-${x.sha}`, "ghost", [ic("git-commit-horizontal", 12), "Cherry Pick"], (_e, cx) => !S.busy && act(cx, "cherry-pick", { sha: x.sha })))
           .child(button(c, `lens-c-rv-${x.sha}`, "ghost", [ic("undo-2", 12), "Revert"], (_e, cx) => this.confirmAsk(cx, `Revert ${x.short}? A new commit undoes its changes.`, "Revert Commit", (cx) => act(cx, "revert", { sha: x.sha }))))
           .child(button(c, `lens-c-copy-${x.sha}`, "ghost", [ic(this.copied === x.sha ? "check" : "copy", 12), "Copy Commit ID"], (_e, cx) => { cx.write_to_clipboard(x.sha); this.copied = x.sha; cx.notify(); }))
@@ -571,10 +618,15 @@ export class GitPanel {
       .child(div().id("lens-git-branch-name").flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(4).border(1).border_color(c.line).bg(c.w(0.03)).cursor_text().on_mouse_down("left", stop)
         .child(Input.new(this.branch).w_full().h_full().font_family(F.mono).text_size(12).text_color(c.fg)))
       .child(button(c, "lens-git-create", "secondary", [ic("plus", 12), "Create"], (_e, cx) => this.create(cx), { disabled: busy }));
-    const label = (t) => div().pl(26).pt(6).pb(2).text_size(10.5).font_weight(600).text_color(c.fg3).child(t.toUpperCase());
+    const label = (t) => div().pl(26).pt(8).pb(4).text_size(11.5).font_weight(500).text_color(c.fg3).child(t);
     return v_flex().child(head).child(create)
       .children(B.local.map((b) => this.branchRow(c, cx, b, false)))
       .when(B.remote.length > 0, (e) => e.child(label("Remote only")).children(B.remote.map((b) => this.branchRow(c, cx, b, true))))
+      // Only the newest remote branches get a row; the quick pick searches them all.
+      .when(B.remoteTotal > B.remote.length, (e) => e.child(h_flex().id("lens-git-remote-more").pl(26).pr(8).py(4).cursor_pointer()
+        .text_size(11).line_height(1.4).text_color(c.fg3).hover((s) => s.text_color(c.fg).bg(c.w(0.03)))
+        .on_click((_e, cx) => this.command("checkout", cx))
+        .child(`Showing ${B.remote.length} of ${B.remoteTotal} remote branches (the newest). Click to search them all.`)))
       .when(B.loading && !B.local.length, (e) => e.child(div().px(16).child(skeleton(c, 3))));
   }
 
@@ -586,7 +638,11 @@ export class GitPanel {
       .when(!b.current, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.04))))
       .on_hover((h, cx) => this.setHover(h, key, cx))
       .tooltip(`${b.current ? "You're on this branch" : remote ? `Check out ${b.name}` : `Switch to ${b.name}`} · ${b.subject} (${ago(Date.now() - b.at)} ago)`)
-      .when(!b.current && !busy, (e) => e.on_click((_e, cx) => act(cx, remote ? "track" : "switch", { branch: b.name })))
+      // Switching asks first (a stray click must not move every terminal in this repo to another branch).
+      .when(!b.current && !busy, (e) => e.on_click((_e, cx) => this.confirmAsk(cx,
+        remote ? `Check out ${b.name} as a local branch?` : `Switch to “${b.name}”?`, remote ? "Check Out" : "Switch Branch",
+        (cx) => act(cx, remote ? "track" : "switch", { branch: b.name }),
+        "Uncommitted changes come along; git stops if they would be overwritten.")))
       .child(ic(b.current ? "circle-check" : remote ? "cloud" : "git-branch", 13, b.current ? c.secondary : c.fg3))
       .child(div().min_w(0).flex_1().truncate().font_family(F.mono).text_size(12).font_weight(b.current ? 700 : 400).text_color(b.current ? c.fg : c.fg2).child(b.name))
       .when(!remote && (b.ahead > 0 || b.behind > 0), (e) => e.child(div().flex_none().font_family(F.mono).text_size(10.5).text_color(c.fg2).child(`${b.behind}↓ ${b.ahead}↑`)))
@@ -597,13 +653,13 @@ export class GitPanel {
       .when(!b.current && hov && !asking && !S.st?.detached, (e) => e
         .child(this.rowAction(c, `lens-b-m-${remote ? "r" : "l"}-${b.name}`, "git-merge", `Merge “${b.name}” into “${S.st?.head}”`, (cx) => !busy && act(cx, "merge", { branch: b.name })))
         .child(this.rowAction(c, `lens-b-rb-${remote ? "r" : "l"}-${b.name}`, "git-compare-arrows", `Rebase “${S.st?.head}” onto “${b.name}”`, (cx) => !busy && act(cx, "rebase-onto", { branch: b.name }))))
-      .when(!remote && hov && !asking, (e) => e.child(this.rowAction(c, `lens-b-rn-${b.name}`, "pencil", "Rename Branch…", (cx) => this.ask(cx, { title: `Rename “${b.name}”`, hint: "Please provide a new branch name", value: b.name, accept: (n, cx) => act(cx, "rename", { branch: b.name, to: n }) }))))
+      .when(!remote && hov && !asking, (e) => e.child(this.rowAction(c, `lens-b-rn-${b.name}`, "pencil", "Rename Branch…", (cx) => this.ask(cx, { title: `Rename “${b.name}”`, hint: "Type the branch's new name", value: b.name, accept: (n, cx) => act(cx, "rename", { branch: b.name, to: n }) }))))
       .when(!remote && !b.current && (hov || asking), (e) => e.child(asking
         ? this.confirmChip(c, `lens-b-del-${b.name}`, "Delete?", (cx) => !busy && act(cx, "delete", { branch: b.name }))
-        : this.rowAction(c, `lens-b-x-${b.name}`, "x", "Delete Branch (only if merged)", (cx) => { this.confirm = key; cx.notify(); })))
+        : this.rowAction(c, `lens-b-x-${b.name}`, "x", "Delete Branch (only if merged)", (cx) => this.arm(key, cx))))
       .when(remote && (hov || asking), (e) => e.child(asking
         ? this.confirmChip(c, `lens-b-rdel-${b.name}`, "Delete on remote?", (cx) => !busy && act(cx, "delete-remote", { branch: b.name }))
-        : this.rowAction(c, `lens-b-rx-${b.name}`, "x", "Delete Remote Branch", (cx) => { this.confirm = key; cx.notify(); })));
+        : this.rowAction(c, `lens-b-rx-${b.name}`, "x", "Delete Remote Branch", (cx) => this.arm(key, cx))));
   }
 
   // ── GitHub ─────────────────────────────────────────────────────────────────
@@ -668,15 +724,15 @@ export class GitPanel {
     if (pending) {
       const ref = this.qp;
       cx.spawn(async (cx) => {
-        try { ref.items = await q.items; } catch (e) { ref.items = []; ref.error = String(e?.message ?? e); }
+        try { ref.items = await q.items; } catch (e) { ref.items = []; ref.error = humanizeError(e, "load this list"); }
         ref.loading = false;
         cx.notify();
       });
     }
     cx.notify();
   }
-  confirmAsk(cx, title, yes, onYes) {
-    this.ask(cx, { title, items: [{ label: yes, value: "yes", icon: "check" }, { label: "Cancel", value: "no", icon: "x" }], accept: (v, cx) => { if (v === "yes") onYes(cx); } });
+  confirmAsk(cx, title, yes, onYes, hint) {
+    this.ask(cx, { title, hint, items: [{ label: yes, value: "yes", icon: "check" }, { label: "Cancel", value: "no", icon: "x" }], accept: (v, cx) => { if (v === "yes") onYes(cx); } });
   }
   qpRows() {
     const q = this.qp;
@@ -721,7 +777,9 @@ export class GitPanel {
         .child(Input.new(this.qpInput).w_full().h_full().text_size(12.5).text_color(c.fg)))
       .when(Boolean(q.hint), (e) => e.child(div().px(4).text_size(11).line_height(1.4).text_color(c.fg3).child(q.hint)))
       .when(q.loading, (e) => e.child(div().px(4).py(4).child(skeleton(c, 3))))
-      .when(Boolean(q.error), (e) => e.child(div().px(4).text_size(11).text_color(c.warning).child(q.error)))
+      .when(Boolean(q.error), (e) => e.child(v_flex().px(4).gap(2)
+        .child(div().text_size(11).line_height(1.4).text_color(c.warning).child(typeof q.error === "string" ? q.error : `${q.error.title}. ${q.error.body}`))
+        .when(Boolean(q.error?.detail), (x) => x.child(details(c, q.error.detail, 10.5)))))
       .when(q.list && !q.loading && !rows.length, (e) => e.child(div().px(4).py(4).text_size(11.5).text_color(c.fg3)
         .child(this.qpInput.value().trim() && q.text ? `Press Enter to use “${this.qpInput.value().trim()}”` : q.empty ?? "No matching results")))
       .when(rows.length > 0, (e) => e.child(v_flex().id("lens-git-qp-list").max_h(260).overflow_y_scroll()
@@ -745,10 +803,12 @@ export class GitPanel {
       case "fetch": case "pull": case "push": case "sync": case "undo": return act(cx, what);
       case "stash": return act(cx, "stash", { mode: "untracked" });
       case "stash-pop": return act(cx, "stash-pop", { ref: "stash@{0}" });
-      case "checkout": return pick("Select a ref to checkout", "branches", (b, cx) => act(cx, S.remotes.some((r) => b.startsWith(`${r.name}/`)) ? "track" : "switch", { branch: b }));
-      case "branch": return this.ask(cx, { title: "Create Branch", hint: "Please provide a new branch name", accept: (n, cx) => act(cx, "create", { branch: n }) });
+      case "checkout": return pick("Pick a branch to switch to", "branches", (b, cx) => act(cx, S.remotes.some((r) => b.startsWith(`${r.name}/`)) ? "track" : "switch", { branch: b }));
+      case "branch": return this.ask(cx, { title: "Create Branch", hint: "Type a name for the new branch", accept: (n, cx) => act(cx, "create", { branch: n }) });
       case "merge": return pick(`Select a branch to merge into “${st?.head}”`, "branches", (b, cx) => act(cx, "merge", { branch: b }));
-      case "pr-checkout": return pick("Pick a pull request to check out", "prs", (n, cx) => act(cx, "pr-checkout", { number: n }));
+      case "pr-checkout":
+        if (!S.gh) return this.note(cx, "This repository's remote isn't on GitHub, so there are no GitHub pull requests to check out.");
+        return pick("Pick a pull request to check out", "prs", (n, cx) => act(cx, "pr-checkout", { number: n }));
       default: cx.notify();
     }
   }
@@ -759,7 +819,7 @@ export class GitPanel {
   cloneFlow(cx) {
     this.ask(cx, {
       title: "Clone Repository",
-      hint: "Provide a repository URL or owner/name, or pick one of your GitHub repositories",
+      hint: "Type a repository URL or owner/name, or pick one of your GitHub repositories",
       items: listOf("ghrepos"),
       text: true,
       textItem: (t) => (looksRepo(t) ? { label: `Clone from URL`, detail: t, value: t, icon: "download" } : null),
@@ -834,13 +894,15 @@ export class GitPanel {
     else if (g === "pullpush") rows = [
       item("sync", "Sync", (cx) => act(cx, "sync"), hasRemote && Boolean(st.upstream)),
       sep(),
-      item("pull", "Pull", (cx) => act(cx, "pull"), Boolean(st.upstream)),
-      item("pullr", "Pull (Rebase)", (cx) => act(cx, "rebase"), Boolean(st.upstream)),
+      item("pull", "Pull", (cx) => act(cx, "pull"), Boolean(st.upstream) && !st.gone),
+      item("pullr", "Pull (Rebase)", (cx) => act(cx, "rebase"), Boolean(st.upstream) && !st.gone),
       item("pullf", "Pull from…", (cx) => this.ask(cx, { title: "Pick a branch to pull from", items: listOf("remote-branches"), accept: (b, cx) => { const i = b.indexOf("/"); act(cx, "pull-from", { remote: b.slice(0, i), branch: b.slice(i + 1) }); } }), hasRemote),
       sep(),
       item("push", "Push", (cx) => act(cx, "push"), hasRemote && !st.detached),
       item("pusht", "Push to…", pickBranch("Pick a remote to push to", "remotes", (r, cx) => act(cx, "push-to", { remote: r })), hasRemote && !st.detached),
-      item("pushf", "Push (Force)", (cx) => this.confirmAsk(cx, `Force-push “${st.head}”? It replaces the remote branch (only if nobody pushed since your last fetch).`, "Force Push", (cx) => act(cx, "push-force")), Boolean(st.upstream)),
+      item("pushf", "Push (Force)", (cx) => this.confirmAsk(cx, `Force-push “${st.head}”? It replaces the remote branch.`, "Force Push",
+        (cx) => act(cx, "push-force", { confirmed: true }),
+        "Refused if the remote has commits you haven't taken into this branch (even ones the background fetch brought in)."), Boolean(st.upstream) && !st.gone),
       sep(),
       item("fetch", "Fetch", (cx) => act(cx, "fetch"), hasRemote),
       item("fetchp", "Fetch (Prune)", (cx) => act(cx, "fetch"), hasRemote),
@@ -850,17 +912,17 @@ export class GitPanel {
       item("merge", "Merge…", pickBranch(`Select a branch to merge into “${st.head}”`, "branches", (b, cx) => act(cx, "merge", { branch: b })), !st.detached),
       item("rebase", "Rebase Branch…", pickBranch(`Select a branch to rebase “${st.head}” onto`, "branches", (b, cx) => act(cx, "rebase-onto", { branch: b })), !st.detached),
       sep(),
-      item("create", "Create Branch…", askText("Create Branch", "Please provide a new branch name", (n, cx) => act(cx, "create", { branch: n }))),
-      item("createf", "Create Branch From…", pickBranch("Select a ref to create the branch from", "branches", (base, cx) => this.ask(cx, { title: `New branch from “${base}”`, hint: "Please provide a new branch name", accept: (n, cx) => act(cx, "create-from", { branch: n, base }) }))),
+      item("create", "Create Branch…", askText("Create Branch", "Type a name for the new branch", (n, cx) => act(cx, "create", { branch: n }))),
+      item("createf", "Create Branch From…", pickBranch("Pick the branch to start from", "branches", (base, cx) => this.ask(cx, { title: `New branch from “${base}”`, hint: "Type a name for the new branch", accept: (n, cx) => act(cx, "create-from", { branch: n, base }) }))),
       sep(),
-      item("rename", "Rename Branch…", askText(`Rename “${st.head}”`, "Please provide a new branch name", (n, cx) => act(cx, "rename", { branch: st.head, to: n }), { value: st.head }), !st.detached),
+      item("rename", "Rename Branch…", askText(`Rename “${st.head}”`, "Type the branch's new name", (n, cx) => act(cx, "rename", { branch: st.head, to: n }), { value: st.head }), !st.detached),
       item("delete", "Delete Branch…", pickBranch("Select a branch to delete", "local", (b, cx) => act(cx, "delete", { branch: b }))),
       item("deleter", "Delete Remote Branch…", pickBranch("Select a remote branch to delete", "remote-branches", (b, cx) => this.confirmAsk(cx, `Delete “${b}” on the remote? Others lose it too.`, "Delete Remote Branch", (cx) => act(cx, "delete-remote", { branch: b }))), hasRemote),
       sep(),
-      item("publish", "Publish Branch…", (cx) => act(cx, "push"), hasRemote && !st.upstream && !st.detached),
+      item("publish", "Publish Branch…", (cx) => act(cx, "push"), hasRemote && (!st.upstream || st.gone) && !st.detached),
     ];
     else if (g === "remote") rows = [
-      item("add", "Add Remote…", askText("Add Remote: name", "Please provide a remote name, like origin or upstream", (n, cx) => this.ask(cx, { title: `Add Remote “${n}”: URL`, hint: "https://github.com/owner/name.git", accept: (u, cx) => act(cx, "remote-add", { name: n, url: u }) }), { value: S.remotes.length ? "upstream" : "origin" })),
+      item("add", "Add Remote…", askText("Add Remote: name", "Type a name for the remote, like origin", (n, cx) => this.ask(cx, { title: `Add Remote “${n}”: URL`, hint: "https://github.com/owner/name.git", accept: (u, cx) => act(cx, "remote-add", { name: n, url: u }) }), { value: S.remotes.length ? "upstream" : "origin" })),
       item("remove", "Remove Remote…", pickBranch("Pick a remote to remove", "remotes", (r, cx) => act(cx, "remote-remove", { name: r })), S.remotes.length > 0),
     ];
     else if (g === "stash") rows = [
@@ -877,7 +939,7 @@ export class GitPanel {
       item("dra", "Drop All Stashes…", (cx) => this.confirmAsk(cx, "Drop every stash? They can't be recovered.", "Drop All Stashes", (cx) => act(cx, "stash-clear"))),
     ];
     else if (g === "tags") rows = [
-      item("tag", "Create Tag", askText("Create Tag", "Please provide a tag name, like v1.0.0", (n, cx) => this.ask(cx, { title: `Tag “${n}”: message`, hint: "Optional. A message makes an annotated tag. Press Enter", optional: true, accept: (m, cx) => act(cx, "tag", { name: n, message: m }) }))),
+      item("tag", "Create Tag", askText("Create Tag", "Type a name for the tag, like v1.0.0", (n, cx) => this.ask(cx, { title: `Tag “${n}”: message`, hint: "Optional. A message makes an annotated tag. Press Enter", optional: true, accept: (m, cx) => act(cx, "tag", { name: n, message: m }) }))),
       item("tagd", "Delete Tag…", pickBranch("Pick a tag to delete", "tags", (t, cx) => act(cx, "tag-delete", { name: t }))),
       item("tagdr", "Delete Remote Tag…", pickBranch("Pick a tag to delete on the remote", "tags", (t, cx) => this.confirmAsk(cx, `Delete the tag “${t}” on the remote?`, "Delete Remote Tag", (cx) => act(cx, "tag-delete-remote", { name: t }))), hasRemote),
       item("tagp", "Push Tags", (cx) => act(cx, "push-tags"), hasRemote),
@@ -888,9 +950,9 @@ export class GitPanel {
       item("open", "Open Repository on GitHub", () => openUrl(ghUrl("repo"))),
     ];
     else rows = [
-      item("pull", "Pull", (cx) => act(cx, "pull"), Boolean(st.upstream)),
+      item("pull", "Pull", (cx) => act(cx, "pull"), Boolean(st.upstream) && !st.gone),
       item("push", "Push", (cx) => act(cx, "push"), hasRemote && !st.detached),
-      item("checkout", "Checkout to…", pickBranch("Select a ref to checkout", "branches", (b, cx) => act(cx, S.remotes.some((r) => b.startsWith(`${r.name}/`)) ? "track" : "switch", { branch: b }))),
+      item("checkout", "Checkout to…", pickBranch("Pick a branch to switch to", "branches", (b, cx) => act(cx, S.remotes.some((r) => b.startsWith(`${r.name}/`)) ? "track" : "switch", { branch: b }))),
       item("fetch", "Fetch", (cx) => act(cx, "fetch"), hasRemote),
       sep(),
       group("commit", "Commit"), group("changes", "Changes"), group("pullpush", "Pull, Push"), group("branch", "Branch"),
@@ -926,7 +988,7 @@ export class GitPanel {
             .child(this.rowAction(c, `lens-gs-pop-${i}`, "arrow-up", "Pop Stash (apply and remove)", (cx) => !busy && act(cx, "stash-pop", { ref: x.ref })))
             .child(asking
               ? this.confirmChip(c, `lens-gs-dok-${i}`, "Drop?", (cx) => !busy && act(cx, "stash-drop", { ref: x.ref }))
-              : this.rowAction(c, `lens-gs-drop-${i}`, "x", "Drop Stash", (cx) => { this.confirm = key; cx.notify(); })));
+              : this.rowAction(c, `lens-gs-drop-${i}`, "x", "Drop Stash", (cx) => this.arm(key, cx))));
       }));
   }
 

@@ -4,8 +4,8 @@
   "selection": "#3d3626",
   "cursor": "#edb843",
   "ansi": [
-    "#2a2824", "#e5534b", "#4ad07f", "#edb843", "#a99bd6", "#edb843", "#7fc4c9", "#a8a49c",
-    "#8b8985", "#f08a5d", "#6fdc98", "#e3c48f", "#c1b5e8", "#f3c867", "#93d2d6", "#f2efe8"
+    "#2a2824", "#e5534b", "#4ad07f", "#edb843", "#a99bd6", "#f477aa", "#7fc4c9", "#a8a49c",
+    "#8b8985", "#f08a5d", "#6fdc98", "#e3c48f", "#c1b5e8", "#f78ab6", "#93d2d6", "#f2efe8"
   ],
   "colors": {
     "canvas": "#14130f",
@@ -13,7 +13,7 @@
     "surface": "#14130f",
     "popover": "#23221e",
     "raised": "#262420",
-    "hover": "#23221e",
+    "hover": "#2c2a26",
     "selected": "#31302c",
     "border": "#2a2824",
     "input": "#34322e",

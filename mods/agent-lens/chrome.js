@@ -6,6 +6,14 @@ import { h_flex, v_flex } from "gpui-base";
 import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates } from "herdr";
 import { C, A, F, ic, art, kbd, dot, iconButton, segmented, underlineTabs, stop, find, mac } from "./kit.js";
 import { mode, panelChild, showPanel, hidePanel } from "./ctx.js";
+import { lite, liteSetting, setLite } from "./perf.js";
+
+/** A small on/off switch (the track carries the accent only when on). */
+function toggle(c, on) {
+  return h_flex().w(28).h(16).flex_none().px(2).rounded(8).items_center()
+    .bg(on ? c.primary : c.w(0.12)).when(on, (e) => e.justify_end())
+    .child(div().size(12).rounded(6).bg(on ? c.solidFg : c.fg2));
+}
 
 export const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
@@ -42,7 +50,7 @@ export function brand(view) {
     .child(div().min_w(0).flex_1().truncate().text_size(15).font_weight(600).text_color(c.fg).child("Agent Lens"))
     // The design's subtitle is wider than the row leaves beside the button: the button shows on hover.
     .child(div().absolute().right(10).top(16).when(!hover, (e) => e.opacity(0))
-      .child(div().rounded(8).bg(c.side).child(iconButton(c, "collapse", "panel-left-close", () => toggleSidebar(), { label: "Collapse sidebar · ⌘B" }))));
+      .child(div().rounded(8).bg(c.side).child(iconButton(c, "collapse", "panel-left-close", () => toggleSidebar(), { label: `Collapse sidebar${boundKey("layout.toggle:sidebar") ? ` · ${boundKey("layout.toggle:sidebar")}` : ""}` }))));
 }
 
 function row(c, id, icon, label, onClick, { trailing = null, dim = false, collapsed = false, badge = null } = {}) {
@@ -57,7 +65,7 @@ function row(c, id, icon, label, onClick, { trailing = null, dim = false, collap
     .when(Boolean(badge), (e) => e.child(collapsed ? div().absolute().top(4).right(8).child(badge) : h_flex().w(8).justify_center().child(badge)));
 }
 
-/** Footer: Machines (machines), Add machine, Settings. */
+/** Footer: Machines (machines), Add machine, Lite mode, Settings. */
 export function footer(view) {
   const c = C();
   const collapsed = narrow();
@@ -77,7 +85,7 @@ export function footer(view) {
         badge: dot(tone),
         trailing: ready ? div().text_size(11).text_color(c.fg3).child(m.name ? "Connected" : "Local")
           : loading ? div().text_size(11).text_color(c.fg3).child("Connecting…")
-          : h_flex().gap(4).items_center().text_size(11).text_color(A(c.error, 0.9)).child(ic("circle-alert", 12, c.error)).child("Offline"),
+          : h_flex().gap(4).items_center().text_size(11).text_color(A(c.error, 0.9)).child(ic("circle-alert", 12, c.error)).child("Not connected"),
       });
   };
   return v_flex().size_full().relative().min_h(0)
@@ -91,13 +99,27 @@ export function footer(view) {
       .when(open || collapsed, (e) => e.children(ms.map(machineRow)))
       .child(div().h(8).flex_none())
       .child(row(c, "lens-add-machine", ic("plus", 16, c.fg3), "Add machine", () => run("mod.open", { name: "machine-add" }), { dim: true, collapsed }))
+      // Lite mode, where people look for settings: still animations and slower polling, for a busy
+      // or slow laptop. The switch shows what's in effect; "Auto" while it's chosen for this machine.
+      .child((() => {
+        const on = lite(), auto = liteSetting() === "auto";
+        const tip = on
+          ? `Lite mode is on${auto ? " (chosen automatically for this computer)" : ""}: no animations, and agents and git are checked half as often. Click to turn it off.`
+          : `Lite mode is off${auto ? " (this computer looked fast enough)" : ""}. Turn it on if Agent Lens feels slow: no animations, and agents and git are checked half as often.`;
+        return row(c, "lens-lite", ic("feather", 16, on ? c.fg2 : c.fg3), "Lite mode", () => setLite(on ? "off" : "on"), {
+          collapsed,
+          trailing: h_flex().gap(8).items_center()
+            .when(auto, (e) => e.child(div().text_size(11).text_color(c.fg3).child("Auto")))
+            .child(toggle(c, on)),
+        }).tooltip(tip);
+      })())
       .child(row(c, "lens-settings", ic("settings", 16, c.fg3), "Settings", () => run("app.settings"), {
         collapsed,
         trailing: settingsKey ? kbd(c, settingsKey).opacity(0.7) : null,
         badge: updateReady ? dot(c.pink) : null,
       })))
     .when(collapsed, (e) => e.child(h_flex().h(36).flex_none().justify_center().items_center()
-      .child(iconButton(c, "lens-expand", "panel-left", () => toggleSidebar(), { label: "Expand sidebar · ⌘B", size: 36, iconSize: 16 }))));
+      .child(iconButton(c, "lens-expand", "panel-left", () => toggleSidebar(), { label: `Expand sidebar${boundKey("layout.toggle:sidebar") ? ` · ${boundKey("layout.toggle:sidebar")}` : ""}`, size: 36, iconSize: 16 }))));
 }
 
 const TITLES = { build: "Session", understand: "Learn", review: "Review", activity: "Details" };

@@ -42,7 +42,8 @@ export function refreshSession(cx, maxAge = 3000) {
   const kind = agentKind(a);
   const moved = (a?.address ?? null) !== S.address || kind !== S.kind;
   if (!moved && (S.loading || Date.now() - S.at < maxAge)) return;
-  if (moved) { S.address = a?.address ?? null; S.kind = kind; S.found = null; S.data = null; S.loading = false; }
+  // The old agent's reason ("No session log yet") must not show for the new one while it reads.
+  if (moved) { S.address = a?.address ?? null; S.kind = kind; S.found = null; S.data = null; S.reason = null; S.loading = false; }
   S.agent = a;
   if (!a) { S.reason = "no-agent"; S.data = null; S.at = Date.now(); return; }
   const log = LOGS[kind];
@@ -91,9 +92,10 @@ export function pollSession(cx, visible, drawn) {
   });
 }
 
+// [title, body] for each reason there's no session to show.
 export const REASONS = {
-  "no-agent": ["No agent in this tab", "Start Claude Code (or another agent) in this tab with the + button, and its activity shows here."],
-  "not-reported": ["Not reported by this agent", "Activity, plans and context use are read from the agent's own session log (Claude Code and Codex write one). This agent doesn't write one Herdr can read, so Build shows its live screen and only its status is shown here."],
-  "no-transcript": ["No session log yet", "The agent writes its session log after the first message. It will appear here once the agent has done something."],
-  unreadable: ["Couldn't read the transcript", "The agent's session file couldn't be read."],
+  "no-agent": ["No agent in this tab", "Start Claude Code (or another agent) in this tab with the + button, and its activity shows up here."],
+  "not-reported": ["This agent doesn't share its activity", "Activity, plans and context use come from the agent's session log, and only Claude Code and Codex write one Agent Lens can read. Build still shows this agent's live screen, and its status shows here."],
+  "no-transcript": ["No session log yet", "The agent starts its session log once you send it a first message. Its activity shows up here after that."],
+  unreadable: ["Couldn't open the agent's session log", "Agent Lens found the log but couldn't read it. It tries again by itself every few seconds; if this stays, check that the log file still exists."],
 };

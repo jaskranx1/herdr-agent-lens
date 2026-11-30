@@ -4,10 +4,13 @@
 // every call here turns those off, so opening a project never runs its code.
 
 import { exec } from "herdr";
+import { cutBytes } from "./ai.js";
 
 export const READ = ["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=false"];
 const EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 export const MAX_DIFF_LINES = 3000;
+/** Untracked files listed one by one; beyond this (an unignored venv, a build folder) only counted. */
+export const MAX_UNTRACKED = 500;
 
 const git = (args, cwd, on, timeout = 30000) => exec("git", [...READ, ...args], { cwd, on, timeout });
 
@@ -62,32 +65,49 @@ export async function changes(root, on) {
     if (a === "-") f.binary = true;
     else { f.add = Number(a) || 0; f.del = Number(d) || 0; }
   }
-  const untracked = others.code === 0 ? others.stdout.split("\0").filter(Boolean) : [];
+  const allUntracked = others.code === 0 ? others.stdout.split("\0").filter(Boolean) : [];
+  // Bounded: 13,000 files from an unignored virtualenv made the list and its tree slow to draw.
+  const untracked = allUntracked.slice(0, MAX_UNTRACKED);
+  const moreUntracked = allUntracked.length - untracked.length;
   for (const path of untracked) {
     if (byPath.has(path)) continue;
-    const f = { path, oldPath: null, status: "added", add: 0, del: 0, binary: false, untracked: true };
+    // "name/": a nested repository (git lists it as a folder, not file by file). No diff.
+    const folder = path.endsWith("/");
+    const f = { path: folder ? path.slice(0, -1) : path, oldPath: null, status: "added", add: 0, del: 0, binary: false, untracked: true, folder };
     files.push(f);
-    byPath.set(path, f);
+    byPath.set(f.path, f);
   }
   // Line counts for new, untracked files, as git counts them (a last line without a newline
-  // counts). One grep for all of them instead of a git process per file; grep -I leaves binary
-  // files out of its output, which is how they are told apart. Bounded: a huge generated folder
-  // stays fast.
-  const count = untracked.slice(0, 200).filter((p) => !byPath.get(p)?.binary && byPath.get(p)?.untracked);
+  // counts). Two greps for all of them instead of a git process per file: `grep -c` counts lines,
+  // `grep -I -l` lists the text files that have any. A file with lines that `-I` leaves out is
+  // binary (GNU grep prints "file:0" for a binary file with -c -I, so -c -I alone can't tell).
+  // Bounded: a huge generated folder stays fast.
+  const count = untracked.slice(0, 200).filter((p) => !p.endsWith("/"));
   if (count.length) {
     try {
-      const r = await exec("sh", ["-c", 'grep -c -I -H -- "" "$@" 2>/dev/null; exit 0', "sh", ...count], { cwd: root, on, timeout: 15000 });
-      const seen = new Set();
-      for (const line of r.stdout.split("\n")) {
+      const r = await exec("sh", ["-c", 'grep -c -H -- "" "$@" 2>/dev/null; echo "--lens-text--"; grep -I -l -- "" "$@" 2>/dev/null; exit 0', "sh", ...count], { cwd: root, on, timeout: 15000 });
+      const [counts, texts = ""] = r.stdout.split("--lens-text--\n");
+      const text = new Set(texts.split("\n").filter(Boolean));
+      for (const line of counts.split("\n")) {
         const k = line.lastIndexOf(":");
         if (k <= 0) continue;
         const f = byPath.get(line.slice(0, k));
-        if (!f) continue;
-        f.add = Number(line.slice(k + 1)) || 0;
-        seen.add(f.path);
+        if (!f?.untracked) continue;
+        const n = Number(line.slice(k + 1)) || 0;
+        if (n > 0 && !text.has(f.path)) f.binary = true; // has lines, yet not a text file
+        else f.add = n;
       }
-      // Readable but not listed: binary ("-" in git's numstat).
-      for (const p of count) if (!seen.has(p)) byPath.get(p).binary = true;
+    } catch {}
+  }
+  // What each changed file holds now, so a diff is re-read when its content changes even if its
+  // line counts don't (foo = 2 -> foo = 3). One git process for all; --no-filters: a repository's
+  // clean filters (programs from its config) never run. Deleted files and folders have none.
+  const hashable = files.filter((f) => f.status !== "deleted" && !f.folder).slice(0, 300);
+  if (hashable.length) {
+    try {
+      const r = await git(["hash-object", "--no-filters", "--", ...hashable.map((f) => f.path)], root, on, 15000);
+      const ids = r.code === 0 ? r.stdout.split("\n") : [];
+      if (ids.length >= hashable.length) hashable.forEach((f, i) => { f.oid = ids[i].slice(0, 12); });
     } catch {}
   }
   files.sort((x, y) => x.path.localeCompare(y.path));
@@ -95,16 +115,18 @@ export async function changes(root, on) {
   const by = (s) => files.filter((f) => f.status === s).length;
   return {
     root, on, hasHead, branch: branch.code === 0 ? branch.stdout.trim() : null,
-    files,
+    files, moreUntracked,
     totals: { files: files.length, add: sum("add"), del: sum("del"), added: by("added"), modified: by("modified"), deleted: by("deleted"), renamed: by("renamed") },
   };
 }
 
 /** A file's diff, parsed into hunks with old/new line numbers. */
 export async function fileDiff(root, on, f, hasHead) {
+  if (f.folder) return { hunks: [], truncated: false, binary: false, total: 0 };
   let r;
-  if (f.untracked) r = await git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", f.path], root, on);
-  else r = await git(["diff", hasHead ? "HEAD" : EMPTY_TREE, "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--", ...(f.oldPath ? [f.oldPath] : []), f.path], root, on);
+  // --literal-pathspecs: "pages/[id].vue" is that file, not a pattern that also matches pages/i.vue.
+  if (f.untracked) r = await git(["--literal-pathspecs", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", f.path], root, on);
+  else r = await git(["--literal-pathspecs", "diff", hasHead ? "HEAD" : EMPTY_TREE, "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--", ...(f.oldPath ? [f.oldPath] : []), f.path], root, on);
   if (r.code > 1) throw new Error(r.stderr.trim() || "git diff failed");
   return parseDiff(r.stdout);
 }
@@ -113,6 +135,8 @@ export function parseDiff(text) {
   const hunks = [];
   let h = null, oldN = 0, newN = 0, total = 0, truncated = false, binary = false;
   for (const line of text.split("\n")) {
+    // A second file's header ("---"/"+++" lines) must not be read as removed/added code.
+    if (line.startsWith("diff --git ")) { h = null; continue; }
     const m = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@ ?(.*)$/.exec(line);
     if (m) {
       h = { oldStart: Number(m[1]), newStart: Number(m[2]), context: m[3] ?? "", lines: [] };
@@ -147,17 +171,18 @@ export function splitRows(lines) {
   return rows;
 }
 
-/** Unified diff text for a prompt (bounded). */
-export async function diffText(root, on, hasHead, maxChars = 60000) {
+/** Unified diff text for a prompt, bounded in UTF-8 bytes (it travels as one argument). */
+export async function diffText(root, on, hasHead, maxBytes = 100000) {
   const r = await git(["diff", hasHead ? "HEAD" : EMPTY_TREE, "-M", "--no-color", "--no-ext-diff", "--no-textconv", "--stat", "--patch"], root, on);
   let text = r.stdout;
   const others = await git(["ls-files", "--others", "--exclude-standard", "-z"], root, on);
-  for (const p of (others.stdout ?? "").split("\0").filter(Boolean).slice(0, 20)) {
-    if (text.length > maxChars) break;
-    const d = await git(["diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", p], root, on);
+  for (const p of (others.stdout ?? "").split("\0").filter((x) => x && !x.endsWith("/")).slice(0, 20)) {
+    if (text.length > maxBytes) break;
+    const d = await git(["--literal-pathspecs", "diff", "--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", "/dev/null", p], root, on);
     text += "\n" + d.stdout;
   }
-  return text.length > maxChars ? text.slice(0, maxChars) + "\n… (diff truncated)" : text;
+  const cut = cutBytes(text, maxBytes);
+  return cut.length < text.length ? cut + "\n… (diff truncated)" : text;
 }
 
 /** Files that mention a changed file's module name (a plain text search, from git grep). */

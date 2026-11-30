@@ -72,10 +72,15 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   half an element's height). Dark ink (`solid_foreground`): the logo in a 44px dark circle with
   the 18px name and vendor beside it; "Context ⓘ" with the status pill at the right of the same
   line; the live context as a 42px figure ("829.9k tokens", or "% of window" with a dark meter);
-  a dark pill with the model in mono.
+  under a hairline, the plan's usage limits in two columns (`limits.js`): "5-hour limit" and
+  "Weekly limit", each a 20px figure, a 4px meter (ink; `#b5502a` at 80%+) and "Resets 23:00" /
+  "Resets Thu 02:30". Read from `~/.claude/usage-limits.json`, written by
+  `extras/usage-limits-statusline.sh` set as Claude Code's statusLine (Claude Code reports
+  `rate_limits` only to status line scripts). Honest states: Reading…, Not reported yet, Reset at…,
+  and "<Agent> doesn't report usage limits" for other agents.
 - **Session panel, "This session" (secondary):** a raised dark tray (`raised`, 24px corners, 8px
   padding, 7% hairline) holding two inset tiles (`surface`, 16px corners): Working for (with a
-  pulsing green dot while the agent works; "Session" otherwise) and Last reply (28px figure,
+  still green dot while the agent works; "Session" otherwise) and Last reply (28px figure,
   "tokens" beside it, its age under it, ⓘ tooltip). Side by side when the panel is 400px or
   wider, stacked otherwise. Under them quiet rows with icons: Started (history), Branch.
   Figures and units share a baseline by hand (bottom-aligned at line height 1, unit lifted
@@ -109,8 +114,9 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
 - **Sidebar** 240px: brand row 60px (flat amber sunset mark 28px, "Agent Lens" 15px, collapse button
   on hover); Projects (32px rows, 18px mono letter tiles, a `#31302c` fill on the active
   one, "N active" and a status dot); The crew ("Running (1)" group labels; 52px rows: 32px round avatar with status dot, name +
-  vendor, "Running · task", context tokens on the right); footer 184px: Machines, Add machine,
-  Settings. Below 160px it is a rail of tiles.
+  vendor, "Running · task", context tokens on the right); footer 216px: Machines, Add machine,
+  Lite mode (feather icon, "Auto" caption while automatic, a 28×16 switch with the amber track
+  when on), Settings. Below 160px it is a rail of tiles.
 - **Header** 52px: project chip (current space), session tabs (32px pills), +, a 244px search
   box that opens the command palette, panel toggle.
 - **Mode bar** 48px: segmented Build / Understand / Changes / Activity; the shown agent, its
@@ -121,7 +127,8 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
 
 ## How it behaves
 
-- Agent status: working = cyan "Running" with a pulsing dot, blocked = amber "Needs input",
+- Agent status: working = cyan "Running" with a still dot (the crew row shows the stepped ✻
+  spinner), blocked = amber "Needs input",
   done = green "Done", idle = grey.
 - Build shows the **rich session view** (`live.js`) for a Claude Code tab: your prompts, the
   agent's messages, grouped reads, edit cards (line diff of the edit, line numbers when the new
@@ -233,14 +240,14 @@ redraw repaints the whole window. So:
 ## Git panel (`gitpanel.js`, `gitsync.js`)
 
 The context panel's Git tab, laid out like VS Code's Source Control view: one scrolling column,
-flat rows, collapsible CAPS sections (open/closed remembered in `localStorage("git.sections")`).
+flat rows, collapsible sentence-case sections (open/closed remembered in `localStorage("git.sections")`).
 Top to bottom:
 
-- **Title bar:** "SOURCE CONTROL" (11px, bold) with Fetch (`git fetch --all --prune`), Pull
+- **Title bar:** "Source control" (12px, 500) with Fetch (`git fetch --all --prune`), Pull
   (`--ff-only`; `pull --rebase` when diverged, aborted and reported on conflict) and Push / Publish
   Branch icons. Under it the branch, like VS Code's status-bar item: branch icon, `main` (mono),
   `0↓ 1↑` or a green cloud-check (in sync) or grey cloud-upload (unpublished); tooltip "Last fetched
-  5m ago"; click opens Branches. A 2px accent line breathes while an action runs.
+  5m ago"; click opens Branches. A 2px accent line shows while an action runs.
 - **Message box + main button** (28px, accent, 5px corners). The button is VS Code's action button:
   "✓ Commit" with a ▾ half (menu: Commit, Commit & Push, Commit & Sync) while there are changes;
   "⟳ Sync Changes 1↓ 2↑" when clean and ahead/behind; "Publish Branch" (`push -u`) when the branch
@@ -333,14 +340,15 @@ names and a .gitignore hint, and the commit box shows them in red with Commit of
 
 ## Lite mode (low-end laptops)
 
-`perf.js`. Palette: "Agent Lens: Lite mode automatic / on / off" (`agent-lens.lite-*`, handled by the
+`perf.js`. Sidebar switch above Settings (`chrome.js`), or the palette: "Agent Lens: Lite mode automatic / on / off" (`agent-lens.lite-*`, handled by the
 mode bar copy's `nextCommand()`); the choice is `shared("lens.lite")`. Automatic (the default) turns
 it on when the machine has 4 or fewer CPU cores or under 8 GB of memory (`lens.lowEnd`, read once
 per start with `sysctl` on macOS, `nproc` and `/proc/meminfo` on Linux). Lite mode:
 
-- No always-on animation: status dots stay still, spinners show a fixed ✻, the crew's working
-  ring doesn't turn, placeholders and the "working…" line don't pulse, meters jump instead of
-  sliding. Each of those repaints the whole window every frame.
+- The one animation left, the stepped ✻ spinner (every 260 ms; `frames`, one shared clock), shows
+  a fixed ✻, and meters jump instead of sliding. Nothing loops in either mode: `loop` and `spin`
+  repaint the whole window ~30 times a second while drawn (status dots, "breathing" lines and the
+  crew's spinning ring kept Herdr at 50–86% of a core with a big repository open).
 - Polls run about half as often (`skipTick`, `age()`): the Build view every 2 s (a pending
   question still every 1 s), the sidebar's git check once a second, session and git refreshes
   at twice the age, the crew's context every 40 s.

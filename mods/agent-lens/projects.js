@@ -10,6 +10,7 @@ import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, sha
 import { C, A, F, dot } from "./kit.js";
 import { skipTick } from "./perf.js";
 import { READ } from "./git.js";
+import { humanizeHc } from "./humanize.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -190,17 +191,14 @@ export class Projects {
     const state = this.reconnecting[name] ??= { machine, removed: false };
     state.busy = true;
     state.error = null;
+    state.why = null;
     localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
     cx.notify();
     cx.spawn(async cx => {
       try {
         const ask = async args => {
           const r = await hc([...args, "--json"]);
-          if (r.code !== 0) {
-            let error;
-            try { error = JSON.parse(r.stdout || r.stderr).error?.message; } catch {}
-            throw new Error(error || r.stderr || r.stdout || "Couldn't connect.");
-          }
+          if (r.code !== 0) throw Object.assign(new Error("hc machine failed"), { result: r });
         };
         if (!state.removed) {
           await ask(["machine", "rm", name]);
@@ -218,7 +216,10 @@ export class Projects {
         localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
         delete this.reconnecting[name];
       } catch (e) {
-        state.error = String(e.message ?? e);
+        // Short for the row ("Couldn't reconnect"); why and hc's own words in its tooltip.
+        const h = humanizeHc(e.result ?? e, "reconnect", { about: "machine" });
+        state.error = h.title;
+        state.why = `${h.body}${h.detail ? `\n\n${h.detail}` : ""}`;
         state.busy = false;
       }
       localStorage.setItem("machines.reconnecting", JSON.stringify(this.reconnecting));
@@ -407,7 +408,7 @@ export class Projects {
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
             .child(div().id(`machine-connect-${m}`).text_color(repair?.error ? t.blocked : t.muted)
               .hover(s => s.text_color(t.foreground))
-              .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
+              .tooltip(repair?.error ? `${repair.why ?? repair.error}\nClick to try again.` : "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
           .when(connected, el => el.child(div().id(`machine-add-${m ?? "local"}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.hover).text_color(t.foreground))

@@ -57,20 +57,26 @@ export function statusOf(c, s) {
   }
 }
 
-export function dot(color, pulse = false, size = 6) {
-  const d = div().size(size).flex_none().rounded_full().bg(color);
-  // Lite mode: a still dot (a pulsing one repaints the window every frame while an agent works).
-  return pulse && !lite() ? d.loop("opacity", { from: 0.45, to: 1, period: 2400 }) : d;
+// Motion and cost: every animation frame repaints the whole window. `loop` and `spin` run at about
+// 30 fps for as long as they're drawn, so one pulsing dot in the sidebar kept Herdr at 70% of a
+// core while an agent worked (measured 2026-11-30, 1920px window: 73% with them, 14% without).
+// So nothing loops: status dots are still, "breathing" lines are still, and the one spinner steps
+// every SPIN ms (`frames`: one repaint per step, and every spinner shares the same clock).
+const SPIN = 260;
+
+/** A status dot. `pulse` is kept for callers; dots no longer animate (see above). */
+export function dot(color, _pulse = false, size = 6) {
+  return div().size(size).flex_none().rounded_full().bg(color);
 }
 
 const FRAMES = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
-/** The agent "working" glyph, animated natively. */
+/** The agent "working" glyph: steps natively, still in lite mode. */
 export function spinner(c, color) {
   const el = div().w(12).flex_none().text_center().font_family(F.mono).text_color(color ?? c.coral);
-  return lite() ? el.child("✻") : el.frames(FRAMES, 130);
+  return lite() ? el.child("✻") : el.frames(FRAMES, SPIN);
 }
-/** A slow opacity pulse (a "working…" line), still in lite mode. */
-export const breathe = (el, from = 0.55, period = 1600) => (lite() ? el : el.loop("opacity", { from, to: 1, period }));
+/** Was a slow opacity pulse; now a still, slightly dimmed element (a pulse repaints at 30 fps). */
+export const breathe = (el, from = 0.55) => el.opacity(Math.min(1, (from + 1) / 2));
 
 export const kbd = (c, text) => h_flex().h(18).min_w(18).px(4).flex_none().items_center().justify_center().rounded(4)
   .border(1).border_color(c.w(0.08)).border_b(2).bg(c.w(0.04)).font_family(F.mono).text_size(10.5).text_color(c.fg2).child(text);
@@ -223,12 +229,32 @@ export function skeleton(c, lines = 3) {
     breathe(div().h(10).rounded_full().bg(c.w(0.07)).w(`${92 - i * 17}%`), 0.45, 1400)));
 }
 
-export function emptyState(c, icon, title, body, action) {
+/** `detail`: the tool's own words under the message (humanize.js), small and muted. */
+export function emptyState(c, icon, title, body, action, detail) {
   return v_flex().items_center().px(32)
     .child(div().size(40).flex().items_center().justify_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.surface).text_color(c.fg3).child(icon))
     .child(div().mt(16).text_size(15).font_weight(500).text_color(c.fg).child(title))
     .child(div().mt(8).max_w(380).text_center().text_size(13).line_height(1.55).text_color(c.fg2).child(body))
+    .when(Boolean(detail), (e) => e.child(details(c, detail, 11, true).mt(10).max_w(380)))
     .when(Boolean(action), (e) => e.child(div().mt(16).child(action)));
+}
+
+/** The tool's own words under a message (git's, Claude's): small, muted, monospaced, a row per line. */
+export const details = (c, text, size = 11, center = false) => v_flex().min_w(0).overflow_hidden().font_family(F.mono).text_size(size).line_height(1.45).text_color(c.fg3)
+  .when(center, (e) => e.items_center())
+  .children(String(text ?? "").split("\n").map((l) => div().min_w(0).when(center, (e) => e.text_center()).child(l)));
+
+/**
+ * A failure in words, `p` = { title, body, detail } from humanize.js: the title (in `tone`, the
+ * error red by default), what to do next, and the tool's own text small and muted under them.
+ * Without a title (a plain sentence, `body` or `text`), the sentence takes the tone.
+ */
+export function problem(c, p, { tone = null, size = 13 } = {}) {
+  const body = p?.body ?? p?.text ?? "";
+  return v_flex().min_w(0).gap(4)
+    .when(Boolean(p?.title), (e) => e.child(div().text_size(size).font_weight(500).text_color(tone ?? c.error).child(p.title)))
+    .when(Boolean(body), (e) => e.child(div().text_size(size).line_height(1.5).text_color(p?.title ? c.fg2 : tone ?? c.error).child(body)))
+    .when(Boolean(p?.detail), (e) => e.child(details(c, p.detail, Math.max(10.5, size - 2)).mt(2)));
 }
 
 /** Label/value row of a Figma <dl>. */
@@ -252,6 +278,10 @@ export function statTile(c, label, value, sub = null, info = null) {
     .child(div().mt(6).truncate().text_size(20).font_weight(500).text_color(c.fg).child(value))
     .when(Boolean(sub), (e) => e.child(div().mt(2).truncate().text_size(11.5).text_color(c.fg3).child(sub)));
 }
+
+/** "2 modified · 1 added": the kinds of change, only those there are. */
+export const changeKinds = (t) => [[t.added, "added"], [t.modified, "modified"], [t.deleted, "deleted"], [t.renamed, "renamed"]]
+  .filter(([n]) => n > 0).map(([n, w]) => `${n} ${w}`).join(" · ");
 
 export const plusMinus = (c, add, del, size = 11.5) => h_flex().gap(6).flex_none().font_family(F.mono).text_size(size)
   .when(add > 0, (e) => e.child(div().text_color(c.success).child(`+${add}`)))

@@ -4,7 +4,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { agents, terminals, panes, focused, spaces, run, theme, shared, setShared, setAgentOrder, openOverlay, closeOverlay, props, window, layout, checking } from "herdr";
-import { C, A, F, dot, glass, statusOf, agentTile, fmtK, VENDOR } from "./kit.js";
+import { C, A, F, dot, glass, statusOf, agentTile, fmtK, VENDOR, spinner } from "./kit.js";
 import { lite, skipTick } from "./perf.js";
 import { isClaude, findTranscript, readContext } from "./agentlog.js";
 
@@ -237,10 +237,9 @@ export class Crew {
   // compact: a ! for blocked where a header already says "Needs you".
   status(t, a, compact = false) {
     const color = t[a.status] ?? t.dim;
-    if (a.status === "working") {
-      const ring = svg("mods/workspace-chrome/spinner.svg").size(12).mx(1).flex_none().text_color(t.working);
-      return lite() ? ring : ring.spin(900);
-    }
+    // Working: the stepped spinner glyph (kit.js), not a spinning ring: the list is always drawn,
+    // and a `spin` repainted the whole window at 30 fps for as long as any agent worked.
+    if (a.status === "working") return div().mx(1).flex_none().child(spinner(C(), t.working));
     if (a.status === "blocked" && compact) return div().size(14).flex_none().rounded(4).bg(t.blocked + "26").text_size(10.5).font_weight(600).text_color(t.blocked).flex().items_center().justify_center().child("!");
     if (a.status === "blocked") return div().flex_none().px(6).h(18).rounded(5).bg(t.blocked + "26").text_size(10.5).font_semibold().text_color(t.blocked).flex().items_center().child("Needs you");
     // Idle: a ring; done: a dot.
@@ -415,7 +414,7 @@ export class Crew {
         .when(subs.length > 0, el => el.child(fold(a, subs)))
         .when(this.hovered === a.address, el => el.child(pin))
         .when(this.hovered !== a.address && tokens != null, el => el.child(div().id(`ctx-${a.address}`).flex_none().font_family(F.mono).text_size(11).text_color(c.fg3)
-          .tooltip(`${tokens.toLocaleString()} tokens in this agent's context (from its Claude Code transcript)`).child(tokens >= 100000 ? `${Math.round(tokens / 1000)}k` : fmtK(tokens))))
+          .tooltip(`${tokens.toLocaleString()} tokens in this agent's context (from its Claude Code session log)`).child(tokens >= 100000 ? `${Math.round(tokens / 1000)}k` : fmtK(tokens))))
         .when(this.hovered !== a.address && tokens == null && Boolean(when), el => el.child(div().flex_none().text_size(11).text_color(c.fg3).child(duration(now - when))));
     };
 
@@ -494,7 +493,7 @@ export class Crew {
         ),
       )
       .when(list.length === 0 && !collapsed, (el) =>
-        el.child(div().px(12).text_size(12).text_color(t.dim).child("No agent status yet. Agents show up here when they report their status. Older versions and agents inside tmux may not.")),
+        el.child(div().px(12).text_size(12).text_color(t.dim).child("No agents to show yet. An agent appears here once it reports its status; agents inside tmux, and older agent versions, may not report one.")),
       )
       .child(v_flex().id("ag-list").flex_1().min_h(0).px(collapsed ? 0 : 8).gap(2).overflow_y_scrollbar().mode("always").children(rows));
   }

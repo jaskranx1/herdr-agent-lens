@@ -7,8 +7,9 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, TextView, Popover } from "gpui-base";
-import { hc, readTextFile, openOverlay, closeOverlay, props, shared, setShared, run, window, checking, notify, pickFiles } from "herdr";
-import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop, glass } from "./kit.js";
+import { hc, readTextFile, watchFolder, openOverlay, closeOverlay, props, shared, setShared, run, window, checking, notify, pickFiles } from "herdr";
+import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop, glass, problem } from "./kit.js";
+import { humanizeHc } from "./humanize.js";
 import { skipTick } from "./perf.js";
 import { mode, setMode, activeContext, level, showTerminalFor } from "./ctx.js";
 import { session, refreshSession, sessionStamp, sessionMoved, REASONS } from "./session.js";
@@ -59,12 +60,14 @@ export function lineDiff(a, b) {
   return out;
 }
 
+/** What hc said went wrong, in words: its JSON error's message and hint, else what it printed. */
 export class Live {
   init(_props, cx) {
     if (props()?.actionsMenu) return;
     this.scroll = ScrollHandle.new();
     this.open = new Set();
     this.closed = new Set();
+    this.opened = new Set(); // edit cards opened by hand (older ones start closed: see blocks)
     this.full = new Set();
     this.lineStart = new Map(); // event id -> first line in the current file, or null
     this.limit = 30;
@@ -79,11 +82,18 @@ export class Live {
     this.slashSel = 0;
     this.slashHits = null;
     this.attach = {}; // address -> files attached to the next message: [{ path, name, image }]
-    // The draft outlives a reload of the mod (Herdr restarts every view when a file of it is
-    // saved): its text and attachments are kept in localStorage and put back here.
+    this.pending = []; // messages sent from here that the agent's log doesn't show yet (pendingBubbles)
+    // Each agent has its own draft: the box holds the shown agent's (`draftFor`), the others wait
+    // in `drafts` (address -> text). One shared draft used to follow you to every other session.
+    // Drafts outlive a reload of the mod (Herdr restarts every view when a file of it is saved):
+    // they and the attachments are kept in localStorage and put back here.
+    this.drafts = {};
+    this.draftFor = null;
+    this.legacyDraft = null;
     try {
       const saved = JSON.parse(localStorage.getItem("lens.draft") ?? "null");
-      if (saved?.text) this.input.set_value(saved.text);
+      if (saved?.drafts && typeof saved.drafts === "object") this.drafts = { ...saved.drafts };
+      else if (typeof saved?.text === "string" && saved.text) this.legacyDraft = saved.text; // one draft from before: the first agent shown gets it
       if (saved?.attach && typeof saved.attach === "object") this.attach = saved.attach;
     } catch {}
     // Cmd+V of an image or copied files into the text box: the box gets no text, so it says so here.
@@ -130,6 +140,7 @@ export class Live {
         // "working…" line, so every other second is plenty. The transcript is re-read at most
         // every 2 s while the agent is busy (each read is a process plus a parse on the UI thread).
         refreshSession(cx, st === "working" || st === "blocked" ? 2000 : 6000);
+        this.watchLog(cx); // new steps show as soon as the agent writes them (the poll is the fallback)
         // Idle: a look every 3 s, to notice a picker or panel open in its terminal.
         if (st === "blocked" || (st === "working" && this.tick % 2 === 0) || this.tick % 3 === 0 || this.screen?.address !== v.address) this.poll(cx);
         // New transcript data that another view fetched: draw it.
@@ -152,6 +163,35 @@ export class Live {
     // `logged`: an agent whose own session log Agent Lens reads (Claude Code, Codex): drawn as cards.
     // Other agents are drawn from their live screen.
     return { ctx, ps, pane, agent, kind, address: agent?.address ?? pane?.terminal ?? null, logged: kind === "claude" || kind === "codex" };
+  }
+
+  /** Watches the folder of the shown agent's session log (this computer only): a new step is read
+   *  within about a quarter second of the agent writing it, instead of at the next 2 s poll.
+   *  At most four reads a second; if the watch is refused (too many watched folders), the poll
+   *  carries on alone. */
+  watchLog(cx) {
+    const f = session().found?.file ?? null;
+    const dir = f && !activeContext().on ? f.slice(0, f.lastIndexOf("/")) : null;
+    if (dir === this.watchDir) return;
+    this.watchDir = dir;
+    try { this.watch?.cancel(); } catch {}
+    this.watch = null;
+    if (!dir || checking()) return;
+    cx.spawn(async (cx) => {
+      try {
+        for (;;) {
+          const w = watchFolder(dir);
+          this.watch = w;
+          const paths = await w;
+          if (this.watchDir !== dir || !paths.length) return; // another agent shown, or cancelled
+          const file = session().found?.file;
+          if (paths.some((p) => p === file || p === dir)) refreshSession(cx, 0);
+          await new Promise((done) => cx.timer.after(250, () => done()));
+        }
+      } catch {
+        if (this.watchDir === dir) this.watch = null; // refused: the 1 s poll still runs
+      }
+    });
   }
 
   poll(cx) {
@@ -190,22 +230,33 @@ export class Live {
   }
 
   send(cx) {
-    const text = this.input.value().trim();
     const v = this.view();
+    // The box still holds another agent's draft (the switch lands a frame later): show this one's.
+    if (v.address && v.address !== this.draftFor) { this.switchDraft(v.address); return; }
+    const text = this.input.value().trim();
     const files = text.startsWith("/") ? [] : this.attach[v.address] ?? [];
     if ((!text && !files.length) || !v.address) return;
     const message = withAttachments(v.kind, text, files);
     if (files.length) delete this.attach[v.address];
+    // Shown at once as yours (sending, then queued while the agent works) until its log has it.
+    if (v.logged && /^\/\S+\s+\S/.test(text)) this.lastSlash = { address: v.address, text, at: Date.now() };
+    const pend = v.logged && !text.startsWith("/") ? { address: v.address, body: message, at: Date.now(), sending: true } : null;
+    if (pend) this.pending.push(pend);
     this.input.set_value(""); this.keepDraft("");
     this.atEnd = true;
     this.keyFocus?.focus();
     cx.spawn(async (cx) => {
       let r;
       try { r = await sendText(cx, v.address, message, { files: files.length }); } catch (e) { r = { code: 1, stderr: String(e?.message ?? e), stdout: "" }; }
+      if (pend) { pend.sending = false; if (r.code !== 0) this.pending = this.pending.filter((p) => p !== pend); }
       if (r.code !== 0) {
-        if (!this.input.value()) { this.input.set_value(text); this.keepDraft(text); }
+        // Back to its own agent's draft (you may be looking at another agent by now).
+        if (!this.textFor(v.address)) this.setTextFor(v.address, text);
         if (files.length && !this.attach[v.address]?.length) this.attach[v.address] = files;
-        notify({ title: "Couldn't send the message", body: (r.stderr || r.stdout || "").trim().slice(0, 200), level: "error" });
+        // What went wrong and what to do, in words (hc's own text only as the last resort).
+        const h = humanizeHc(r, "send the message", { agent: v.agent?.program?.name });
+        notify({ title: h.title, body: h.body, level: "error" });
+        if (v.address === this.draftFor) this.input.focus(); // the text is back in the box: fix it or press Enter to try again
       } else if (text.startsWith("/")) await this.afterCommand(cx, v, text);
       if (v.logged) refreshSession(cx, 0);
       this.poll(cx);
@@ -264,11 +315,13 @@ export class Live {
       const paths = clip.files?.length ? clip.files : clip.image ? [clip.image] : [];
       if (paths.length) this.addFiles(v.address, await placeFiles(v.address, v.ctx.on, paths));
       else if (fromKeys && clip.text) {
-        const t = this.input.value() + clip.text;
-        this.input.set_value(t); this.keepDraft(t);
-        this.input.set_selected_range({ start: t.length, end: t.length });
-        this.input.focus();
-      } else if (!clip.text) notify({ title: "Nothing to paste", body: clip.error || "The clipboard has no text, image or file.", level: "info" });
+        const t = this.textFor(v.address) + clip.text;
+        this.setTextFor(v.address, t);
+        if (v.address === this.draftFor) {
+          this.input.set_selected_range({ start: t.length, end: t.length });
+          this.input.focus();
+        }
+      } else if (!clip.text) notify({ title: clip.error ? "Couldn't paste" : "Nothing to paste", body: clip.error || "The clipboard has no text, image or file to paste.", level: "info" });
       cx.notify();
     });
   }
@@ -302,9 +355,47 @@ export class Live {
 
   /** Keys while this view has the keyboard. In key mode they drive the agent like its terminal;
    *  while typing, ↑ ↓ Tab move through the suggested commands. */
-  /** Saves the draft (text and attachments) so a reload doesn't lose it. Never touches the input. */
+  /** Something to send in the composer: text, or files attached for this agent. */
+  hasDraft(address = this.view().address) {
+    return this.textFor(address).trim().length > 0 || Boolean(this.attach[address]?.length);
+  }
+
+  /** An agent's draft text: what's in the box for the agent it shows, else what was kept for it. */
+  textFor(address) {
+    return address && address === this.draftFor ? this.input.value() : this.drafts[address] ?? "";
+  }
+
+  /** Sets an agent's draft: in the box when that agent is shown, else kept for it. */
+  setTextFor(address, text) {
+    if (!address) return;
+    if (address === this.draftFor) { this.input.set_value(text); this.keepDraft(text); return; }
+    if (text) this.drafts[address] = text; else delete this.drafts[address];
+    this.keepDraft();
+  }
+
+  /** Shows `address`'s draft in the box; the agent shown before keeps its own. Call from a task,
+   *  timer or handler, never during render (setting the text fires the change handler). */
+  switchDraft(address) {
+    if (!address || address === this.draftFor) return;
+    const prev = this.draftFor, now = this.input.value();
+    let next = this.drafts[address] ?? "";
+    if (prev) { if (now) this.drafts[prev] = now; else delete this.drafts[prev]; }
+    // The first agent after a reload: text typed before it was known, or the one old shared draft.
+    else if (now) next = next || now;
+    else if (this.legacyDraft) next = next || this.legacyDraft;
+    this.legacyDraft = null;
+    delete this.drafts[address];
+    this.draftFor = address;
+    if (next !== now) this.input.set_value(next);
+    this.keepDraft(next);
+  }
+
+  /** Saves every agent's draft (text and attachments) so a reload doesn't lose them. Never touches the input. */
   keepDraft(text = this.input.value()) {
-    const key = JSON.stringify({ text, attach: this.attach });
+    const drafts = { ...this.drafts };
+    if (this.draftFor) { if (text) drafts[this.draftFor] = text; else delete drafts[this.draftFor]; }
+    for (const a of Object.keys(drafts)) if (!drafts[a]) delete drafts[a];
+    const key = JSON.stringify({ drafts, attach: this.attach });
     if (key === this.draftKey) return;
     this.draftKey = key;
     try { localStorage.setItem("lens.draft", key); } catch {}
@@ -331,6 +422,10 @@ export class Live {
     }
     const KEYS = { up: "up", down: "down", left: "left", right: "right", enter: "enter", escape: "esc", tab: "tab", "shift-tab": "shift+tab",
       backspace: "backspace", "ctrl-c": "ctrl+c", "ctrl-d": "ctrl+d", pageup: "pageup", pagedown: "pagedown", home: "home", end: "end" };
+    // A message is waiting in the box, but the keyboard is on the view (a click on the conversation
+    // or a failed send put it here): Enter sends the message. Pressing Enter in the agent instead
+    // did nothing at an empty prompt, or answered whatever it was asking.
+    if (k === "enter" && this.hasDraft()) { this.submitInput(cx); cx.stop_propagation(); return; }
     if (KEYS[k]) { this.keys(cx, KEYS[k]); cx.stop_propagation(); return; }
     if (k === "cmd-v") { this.paste(cx, true); cx.stop_propagation(); return; }
     const ch = e.key_char;
@@ -344,6 +439,14 @@ export class Live {
     this.input.set_selected_range({ start: t.length, end: t.length });
     this.input.focus();
     cx.stop_propagation();
+  }
+
+  /** A click on the message box outside its text line and buttons (its padding, the toolbar's
+   *  gaps) puts the keyboard in the text box. Without this the click reached the view, which took
+   *  the keyboard (key mode), so Enter then went to the agent instead of sending. */
+  focusBox(cx) {
+    cx.stop_propagation();
+    this.input.focus();
   }
 
   /** The keyboard goes to the agent when the view or its empty parts are clicked. */
@@ -452,15 +555,25 @@ export class Live {
     const fill = shared("lens.composerFill");
     // Applied after this render: changing the text fires its change handler, which redraws.
     // Only a fill picked just now: after a reload an old one must not replace the draft.
-    if (fill && fill.at !== this.filledAt && Date.now() - fill.at < 10000) { this.filledAt = fill.at; cx.spawn(async () => { this.input.set_value(fill.text); this.keepDraft(fill.text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); }); }
+    if (fill && fill.at !== this.filledAt && Date.now() - fill.at < 10000) { this.filledAt = fill.at; cx.timer.after(16, () => { try { const to = this.view().address; if (to) this.switchDraft(to); this.input.set_value(fill.text); this.keepDraft(fill.text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); } catch {} }); }
     const v = this.view();
     const ctx = v.ctx;
     // Typing goes to the composer: the raw terminal isn't shown in this layout.
+    // Another agent shown: the box shows its own draft (after this frame: setting the text
+    // during render isn't allowed). Scheduled once per switch.
+    if (shown && v.address && v.address !== this.draftFor && v.address !== this.draftSwitch) {
+      const to = v.address;
+      this.draftSwitch = to;
+      cx.timer.after(16, () => { try { if (this.draftSwitch === to) { this.draftSwitch = null; this.switchDraft(to); } } catch {} });
+    }
     const focusKey = `${ctx.tab?.id}:${v.pane?.pane}`;
     if (focusKey !== this.focusKey && shown) {
       this.focusKey = focusKey;
-      // A draft keeps the text box; otherwise the keyboard drives the agent (key mode).
-      cx.spawn(async () => { if (this.input.value() || !this.keyFocus) this.input.focus(); else this.keyFocus.focus(); });
+      // A draft keeps the text box; otherwise the keyboard drives the agent (key mode). The shown
+      // agent's own draft decides, not the box (it may still hold the previous agent's).
+      // After this frame: focus() throws while rendering (a spawn's body runs right away, in render).
+      const to = v.address;
+      cx.timer.after(16, () => { try { if (this.textFor(to) || !this.keyFocus) this.input.focus(); else this.keyFocus.focus(); } catch {} });
     }
     if (!v.address) return this.noTerminal(c, ctx);
     if (!v.logged) return this.shellView(c, v, cx);
@@ -470,7 +583,13 @@ export class Live {
     const scr = this.screen?.address === a.address ? this.screen : null;
     const blocks = d ? this.blocks(c, d, a) : [];
     const items = [this.header(c, v, d), ...blocks];
-    if (!d) items.push(div().pt(40).child(S.reason && REASONS[S.reason] ? div().text_size(13).text_color(c.fg3).child(REASONS[S.reason][1]) : skeleton(c, 4)));
+    if (!d) items.push(div().pt(40).child(S.reason && REASONS[S.reason]
+      ? v_flex().gap(4).text_size(13).line_height(1.5)
+        .child(div().font_weight(500).text_color(c.fg2).child(REASONS[S.reason][0]))
+        .child(div().text_color(c.fg3).child(REASONS[S.reason][1]))
+      : skeleton(c, 4)));
+    items.push(...this.pendingBubbles(c, a, d));
+    this.restoreDropped(a, d);
     if (scr?.panel && a.status !== "blocked") items.push(this.panelCard(c, v, a));
     if (a.status === "blocked") items.push(this.needsInput(c, scr, a));
     else if (a.status === "working") items.push(this.workingLine(c, scr, d));
@@ -544,7 +663,7 @@ export class Live {
   }
 
   shellComposer(c, v, prog) {
-    const has = this.input.value().trim().length > 0 || Boolean(this.attach[v?.address ?? this.view().address]?.length);
+    const has = this.hasDraft(v?.address ?? this.view().address);
     const shell = v.pane?.program?.shell;
     const keyMode = Boolean(this.keyFocus?.is_focused());
     const main = div().id("lens-run").size(36).flex_none().rounded_full().flex().items_center().justify_center()
@@ -555,6 +674,7 @@ export class Live {
       .child(ic(shell ? "corner-down-left" : "arrow-up", 16));
     return v_flex().flex_none().px(16).pb(16).pt(8).bg(c.term)
       .child(v_flex().rounded(24).border(1).border_color(this.typing ? c.w(0.18) : keyMode ? A(c.secondary, 0.45) : c.w(0.07)).bg(c.raised)
+        .on_mouse_down("left", (_e, cx) => this.focusBox(cx))
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
         .child(div().id("lens-cmd").mx(18).mt(14).min_h(28).cursor_text().on_mouse_down("left", stop)
@@ -613,9 +733,14 @@ export class Live {
     }
     let lastPlan = -1;
     shown.forEach((g, k) => { if (g.kind === "plan") lastPlan = k; });
+    // Only the three newest edit cards start open: every open card is ~100 elements Herdr lays
+    // out on each frame (the working spinner redraws 4 times a second), and older ones are
+    // rarely read. A click opens any of them.
+    this.recentEdits = new Set(shown.filter((g) => g.kind === "edit").slice(-3).map((g) => g.id));
     shown.forEach((g, k) => {
       const el = g.kind === "reads" ? this.reads(c, g)
         : g.kind === "prompt" ? this.prompt(c, g)
+        : g.kind === "warning" ? this.warning(c, g, a)
         : g.kind === "agent" ? this.agentText(c, g, a)
         : g.kind === "edit" ? this.edit(c, g)
         : g.kind === "command" ? this.command(c, g)
@@ -652,6 +777,20 @@ export class Live {
     return { files, text: rest.trim() };
   }
 
+  /** Claude Code's warning in the conversation. "Unknown command: /x" means it dropped the whole
+   *  message that started with /x: the model never got it. */
+  warning(c, e, a) {
+    const cmd = /^Unknown (?:command|skill): (\/?[^\s.]+)/.exec(e.title)?.[1] ?? null;
+    const name = a?.program?.name ?? "The agent";
+    return v_flex().gap(4).text_size(13).line_height(1.55)
+      .child(h_flex().items_start()
+        .child(div().w(28).flex_none().pt(3).child(ic("triangle-alert", 14, c.warning)))
+        .child(div().min_w(0).text_color(c.fg2).child(cmd
+          ? `Not sent: ${name} doesn't have a ${cmd} command, so it dropped the whole message. Check the command's name, or send the message without it.`
+          : e.title)))
+      .when(Boolean(e.args), (x) => x.child(div().pl(28).text_color(c.fg3).child(`What was dropped: "${e.args}"`)));
+  }
+
   /** Your message: a light speech bubble on the right (a small corner toward you), attachments as
    *  chips with their names instead of long paths, then the text. */
   prompt(c, e) {
@@ -671,6 +810,49 @@ export class Live {
       .child(v_flex().max_w(620).px(16).py(12).gap(10).rounded(18).rounded_br(6).bg(c.solid)
         .when(files.length > 0, (x) => x.child(h_flex().flex_wrap().gap(6).children(files.map(chip))))
         .when(Boolean(shown), (x) => x.child(div().text_size(14.5).line_height(1.55).text_color(ink).child(shown))));
+  }
+
+  /** A "/command words" message the agent dropped as an unknown command (its log says so): the
+   *  text goes back in the empty box, so it can be sent again without the command. */
+  restoreDropped(a, d) {
+    const s = this.lastSlash;
+    if (!s || s.address !== a.address) return;
+    if (Date.now() - s.at > 60000) { this.lastSlash = null; return; }
+    const hit = d?.events.some((e) => e.kind === "warning" && /^Unknown (command|skill)/.test(e.title) && e.time && Date.parse(e.time) >= s.at - 3000);
+    if (!hit) return;
+    this.lastSlash = null;
+    // After this render: changing the text fires its change handler, which redraws.
+    this.cx?.spawn(async () => {
+      if (this.textFor(a.address).trim()) return; // something new is being written: leave it
+      this.setTextFor(a.address, s.text);
+      if (a.address !== this.draftFor) return;
+      this.input.set_selected_range({ start: 0, end: s.text.indexOf(" ") + 1 });
+      this.input.focus();
+    });
+  }
+
+  /** Messages sent from the composer that the agent's log doesn't show yet: "Sending…", then,
+   *  while the agent works, "Queued" until it takes them in at its next step. Without these the box
+   *  emptied and nothing showed (sometimes for minutes), which looked like a lost message, and the
+   *  send button had turned back into Stop. */
+  pendingBubbles(c, a, d) {
+    const mine = this.pending.filter((p) => p.address === a.address);
+    if (!mine.length) return [];
+    // The log's own copies (your lines and queued commands) filed since the first one went out.
+    let seen = (d?.events ?? []).filter((e) => e.kind === "prompt" && e.time && Date.parse(e.time) >= mine[0].at - 3000).length;
+    const now = Date.now(), busy = a.status === "working" || a.status === "blocked";
+    const left = mine.filter((p) => {
+      if (!p.sending && seen > 0) { seen--; return false; }
+      // Not in the log yet: kept while the agent is busy (up to 15 min), else 20 s at most.
+      return p.sending || now - p.at < (busy ? 15 * 60000 : 20000);
+    });
+    this.pending = this.pending.filter((p) => p.address !== a.address || left.includes(p));
+    const name = a.program?.name ?? "The agent";
+    return left.map((p) => v_flex().w_full().items_end()
+      .child(div().w_full().opacity(0.6).child(this.prompt(c, { id: `pending-${p.at}`, body: p.body, time: null })))
+      .child(h_flex().mt(6).gap(6).items_center().text_size(11.5).text_color(c.fg3)
+        .child(p.sending ? spinner(c) : ic(a.status === "working" ? "history" : "check", 12, c.fg3))
+        .child(p.sending ? "Sending…" : a.status === "working" ? `Queued: ${name} reads it after its current step` : "Sent")));
   }
 
   /** The agent's message: a dark bubble beside its logo, its name and time above. Short plain
@@ -713,7 +895,7 @@ export class Live {
     const S = store();
     const path = e.detail ?? "";
     const rel = S.root && path.startsWith(S.root + "/") ? path.slice(S.root.length + 1) : null;
-    const inDiff = rel && S.data?.files.some((f) => f.path === rel);
+    const inDiff = rel && Boolean(S.data?.paths?.has(rel));
     const { dir, name } = splitPath(rel ?? path.replace(/^\/Users\/[^/]+/, "~"));
     let diff = DIFFS.get(e.id);
     if (!diff) {
@@ -723,7 +905,7 @@ export class Live {
       if (DIFFS.size > 300) DIFFS.delete(DIFFS.keys().next().value);
     }
     const { rows, add, del } = diff;
-    const open = !this.closed.has(e.id);
+    const open = this.opened.has(e.id) || (!this.closed.has(e.id) && Boolean(this.recentEdits?.has(e.id)));
     const full = this.full.has(e.id) || rows.length <= PREVIEW + 3;
     const shownRows = full ? rows : rows.slice(0, PREVIEW);
     // Line numbers only when the new text is still in the file (read once, local files only).
@@ -736,7 +918,10 @@ export class Live {
     const key = `edit:${e.id}:${level()}`;
     const ans = ai.answer(key);
     const header = h_flex().h(36).pl(6).pr(6).gap(8).items_center().border_b(1).border_color(c.lineSoft).bg(c.w(0.015))
-      .child(iconButton(c, `ec-${e.id}`, open ? "chevron-down" : "chevron-right", (_e, cx) => { open ? this.closed.add(e.id) : this.closed.delete(e.id); cx.notify(); }, { label: open ? "Collapse" : "Expand", size: 24, iconSize: 13 }))
+      .child(iconButton(c, `ec-${e.id}`, open ? "chevron-down" : "chevron-right", (_e, cx) => {
+        if (open) { this.closed.add(e.id); this.opened.delete(e.id); } else { this.opened.add(e.id); this.closed.delete(e.id); }
+        cx.notify();
+      }, { label: open ? "Hide the change" : "Show the change", size: 24, iconSize: 13 }))
       .child(ic("file-code-2", 13, c.fg3))
       .child(h_flex().min_w(0).font_family(F.mono).text_size(12)
         .when(Boolean(dir), (x) => x.child(div().min_w(0).truncate().text_color(c.fg3).child(`${dir}/`)))
@@ -781,7 +966,7 @@ export class Live {
           .child(iconButton(c, `exx-${e.id}`, "x", (_e, cx) => { ai.forget(key); cx.notify(); }, { label: "Dismiss", size: 22, iconSize: 12 })))
         .child(div().mt(8)
           .when(ans.status === "loading", (y) => y.child(skeleton(c, 3)))
-          .when(ans.status === "error", (y) => y.child(div().text_size(13).text_color(c.error).child(ans.text)))
+          .when(ans.status === "error", (y) => y.child(problem(c, ans)))
           .when(ans.status === "done", (y) => y.child(div().text_size(13).line_height(1.6).text_color(c.fg2).child(TextView.markdown(`lens-exans-${e.id}`, ans.text)))))));
   }
 
@@ -891,7 +1076,7 @@ export class Live {
   // ── Composer (Figma: shell/Composer.tsx, agent target) ──────────────────────
 
   composer(c, a, d, scr, cx, v) {
-    const has = this.input.value().trim().length > 0 || Boolean(this.attach[v?.address ?? this.view().address]?.length);
+    const has = this.hasDraft(v?.address ?? this.view().address);
     const keyMode = Boolean(this.keyFocus?.is_focused());
     const name = a.program?.name ?? "the agent";
     // The main action follows the state: Send with something to send; Stop (Esc, the agent's own
@@ -909,6 +1094,7 @@ export class Live {
       .border(1).border_color(c.w(0.08)).text_size(13).font_weight(500).text_color(c.fg2);
     return v_flex().flex_none().px(16).pb(16).pt(8).bg(c.term)
       .child(v_flex().rounded(24).border(1).border_color(this.typing ? c.w(0.18) : keyMode ? A(c.secondary, 0.45) : c.w(0.07)).bg(c.raised)
+        .on_mouse_down("left", (_e, cx) => this.focusBox(cx))
         .child(this.slashList(c, v) ?? div())
         .child(this.attachRow(c, v) ?? div())
         // The message gets its own full-width line.
@@ -976,7 +1162,7 @@ export class Live {
     for (const it of items) {
       if (it.group && it.group !== group) {
         group = it.group;
-        rows.push(div().px(8).pt(rows.length ? 8 : 2).pb(2).text_size(10.5).font_weight(600).text_color(A(c.fg3, 0.8)).child(group.toUpperCase()));
+        rows.push(div().px(8).pt(rows.length ? 8 : 2).pb(2).text_size(11.5).font_weight(500).text_color(c.fg3).child(group));
       }
       const on = value?.id === it.id || (!value?.id && value?.label === it.label);
       rows.push(h_flex().id(`lens-dd-${key}-${it.id}`).gap(10).px(8).py(6).rounded(8).items_center().cursor_pointer()
@@ -1017,7 +1203,7 @@ export class Live {
       this.switching = null;
       if (ok) (this.overrides[address] ??= {})[what] = { id: item.id, label: item.label, at: Date.now(), was: cur[what]?.id ?? null };
       else notify({ title: `Couldn't change the ${what === "mode" ? "mode" : what}`, level: "error",
-        body: `${ad.name} didn't show "${item.label}" where expected. Nothing was sent; check its terminal.` });
+        body: `Agent Lens couldn't switch ${ad.name} to “${item.label}”. Nothing was changed. Open its terminal and pick it there if you still want it.` });
       refreshSession(cx, 0);
       this.poll(cx);
       cx.notify();

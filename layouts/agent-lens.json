@@ -80,7 +80,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "size": {
-            "px": 184
+            "px": 216
           },
           "content": {
             "mod": "agent-lens",

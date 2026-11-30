@@ -4,10 +4,11 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle } from "gpui-base";
 import { exec, openOverlay, closeOverlay, props, shared, setShared, checking } from "herdr";
-import { C, A, F, ic, badge, aiBadge, verifiedBadge, button, iconButton, segmented, meter, emptyState, stat, plusMinus, lineRow, highlight, splitPath, skeleton, stop, glass } from "./kit.js";
+import { C, A, F, ic, badge, aiBadge, verifiedBadge, button, iconButton, segmented, meter, emptyState, stat, plusMinus, lineRow, highlight, splitPath, skeleton, stop, glass, changeKinds, problem } from "./kit.js";
+import { humanizeGit } from "./humanize.js";
 import { store, refresh, diffOf, poll, REVIEW, reviewOf, setReview, selectedFile, selectFile, FILE_STATUS } from "./store.js";
 import { age } from "./perf.js";
-import { splitRows } from "./git.js";
+import { splitRows, hash, MAX_UNTRACKED } from "./git.js";
 import { mode, setMode, showPanel, level } from "./ctx.js";
 import * as ai from "./ai.js";
 
@@ -80,11 +81,14 @@ export class Review {
     if (!checking()) refresh(cx, age(3500));
     const S = store();
     if (!S.data) {
-      const why = S.error === "not-a-repo" ? ["Not a git repository", `${S.cwd ?? "This folder"} isn't inside a git repository, so there's nothing to review.`]
-        : S.error === "no-folder" ? ["No folder", "Open a terminal in a project to review its changes."]
-        : S.error ? ["Couldn't read changes", S.error]
+      // git's own failure, in words (humanize.js), with its text quietly under them.
+      const h = S.error && S.error !== "not-a-repo" && S.error !== "no-folder" ? humanizeGit(S.error, "read the changes") : null;
+      const why = S.error === "not-a-repo" ? ["Not a git repository", `${S.cwd ?? "This folder"} isn't inside a git repository, so there are no changes to review. Open the project's folder in this tab.`]
+        : S.error === "no-folder" ? ["No folder open", "Open a terminal in a project to review its changes."]
+        : h ? [h.title, h.body]
         : ["Reading changes…", "Asking git for the uncommitted changes."];
-      return v_flex().size_full().bg(c.bg).items_center().justify_center().child(emptyState(c, ic("git-compare-arrows", 18, c.fg3), why[0], why[1]));
+      const retry = h ? button(c, "lens-changes-retry", "secondary", [ic("refresh-cw", 12), "Try again"], (_e, cx) => refresh(cx, 0)) : null;
+      return v_flex().size_full().bg(c.bg).items_center().justify_center().child(emptyState(c, ic("git-compare-arrows", 18, c.fg3), why[0], why[1], retry, h?.detail));
     }
     const d = S.data;
     if (!d.files.length) {
@@ -102,16 +106,15 @@ export class Review {
   }
 
   overview(c, d) {
-    const reviewed = d.files.filter((f) => reviewOf(d.root, f.path) === "reviewed").length;
+    const reviewed = d.files.filter((f) => reviewOf(d.root, f.path, f) === "reviewed").length;
     const split = (shared("lens.diffView") ?? "split") === "split";
-    return h_flex().flex_none().gap(28).px(20).py(12).items_center().border_b(1).border_color(c.lineSoft)
-      .child(stat(c, "Files changed", String(d.totals.files)))
-      .child(stat(c, "Lines", [div().text_color(c.success).child(`+${d.totals.add}`), div().text_color(c.error).child(`−${d.totals.del}`)]))
-      .child(stat(c, "Added", String(d.totals.added)))
-      .child(stat(c, "Modified", String(d.totals.modified)))
-      .child(stat(c, "Deleted", String(d.totals.deleted)))
-      .when(d.totals.renamed > 0, (e) => e.child(stat(c, "Renamed", String(d.totals.renamed))))
-      .child(v_flex().gap(4).child(div().text_size(11).font_weight(600).text_color(c.fg3).child("Source")).child(verifiedBadge(c, d.branch ? `git · ${d.branch}` : "git")))
+    // One line of totals (five equal number tiles read as a template and said less).
+    const t = d.totals;
+    return h_flex().flex_none().h(56).gap(16).px(20).items_center().border_b(1).border_color(c.lineSoft)
+      .child(div().flex_none().text_size(14).font_weight(500).text_color(c.fg).child(`${t.files} ${t.files === 1 ? "file" : "files"} changed`))
+      .child(plusMinus(c, t.add, t.del, 13))
+      .child(div().flex_none().text_size(13).text_color(c.fg3).child(changeKinds(t)))
+      .child(div().min_w(0).overflow_hidden().child(verifiedBadge(c, d.branch ? `git · ${d.branch}` : "git")))
       .child(h_flex().ml_auto().gap(16).items_center()
         .child(v_flex().w(104)
           .child(h_flex().justify_between().items_baseline().text_size(11).font_weight(600).text_color(c.fg3)
@@ -134,7 +137,7 @@ export class Review {
           if (open) walk(n.children, depth + 1);
           continue;
         }
-        const f = n.file, st = FILE_STATUS[f.status], rv = reviewOf(d.root, f.path), on = f.path === sel.path;
+        const f = n.file, st = FILE_STATUS[f.status], rv = reviewOf(d.root, f.path, f), on = f.path === sel.path;
         const rvTone = rv === "reviewed" ? c.success : rv === "question" ? c.cyan : rv === "attention" ? c.warning : A(c.fg3, 0.4);
         items.push(h_flex().id(`file-${f.path}`).h(28).flex_none().pl(8 + depth * 14 + 18).pr(8).gap(8).rounded(8).items_center()
           .text_size(13).cursor_pointer()
@@ -147,7 +150,11 @@ export class Review {
           .child(div().w(12).text_center().font_family(F.mono).text_size(11).font_weight(600).text_color(toneOf(c, st.tone)).child(st.letter)));
       }
     };
-    walk(tree(d.files), 0);
+    // The tree is rebuilt only when the change set changes (a draw happens far more often).
+    if (this.treeFor !== d) { this.treeFor = d; this.treeNodes = tree(d.files); }
+    walk(this.treeNodes, 0);
+    if (d.moreUntracked > 0) items.push(div().px(8).pt(8).text_size(12).line_height(1.5).text_color(c.fg3)
+      .child(`${d.moreUntracked.toLocaleString("en-US")} more untracked files not listed. Add their folder to .gitignore, or commit them.`));
     return v_flex().id("lens-tree").w(220).flex_none().h_full().min_h(0).px(8).py(12).border_r(1).border_color(c.lineSoft).overflow_y_scrollbar()
       .child(div().mb(6).px(8).text_size(11.5).font_weight(600).text_color(c.fg3).child("Changed files"))
       .children(items);
@@ -156,7 +163,7 @@ export class Review {
   diffPane(c, d, f, cx) {
     const { dir, name } = splitPath(f.path);
     const st = FILE_STATUS[f.status];
-    const rv = reviewOf(d.root, f.path);
+    const rv = reviewOf(d.root, f.path, f);
     const wantSplit = (shared("lens.diffView") ?? "split") === "split";
     const split = wantSplit && (f.status === "modified" || f.status === "renamed");
     const entry = diffOf(cx, f);
@@ -170,13 +177,14 @@ export class Review {
       .child(h_flex().ml_auto().gap(8).items_center()
         .child(button(c, "lens-rv-menu", "secondary", [ic(REVIEW[rv].icon, 13, rv === "none" ? c.fg3 : rv === "reviewed" ? c.success : rv === "question" ? c.cyan : c.warning), REVIEW[rv].label, ic("chevron-down", 12, c.fg3)],
           () => openOverlay({ mod: "agent-lens", kind: "popup", width: 248, frame: "none", props: { role: "review", reviewMenu: true, root: d.root, path: f.path } })))
-        .child(button(c, "lens-rv-done", "primary", [ic("check", 13), rv === "reviewed" ? "Reviewed" : "Mark as reviewed"], () => setReview(d.root, f.path, "reviewed"), { disabled: rv === "reviewed" }))
+        .child(button(c, "lens-rv-done", "primary", [ic("check", 13), rv === "reviewed" ? "Reviewed" : "Mark as reviewed"], () => setReview(d.root, f.path, "reviewed", f), { disabled: rv === "reviewed" }))
         .child(iconButton(c, "lens-explain-file", "lightbulb", () => { setMode("review"); showPanel("intel"); }, { label: "Explain this change (Review panel)" }))
         .when(f.status !== "deleted" && !d.on, (e) => e.child(iconButton(c, "lens-open-file", "external-link", () => exec("open", [`${d.root}/${f.path}`]), { label: "Open in its default app" }))));
 
     let body;
-    if (!entry || entry.loading) body = v_flex().p(20).child(skeleton(c, 4));
-    else if (entry.error) body = div().p(20).text_size(13).text_color(c.error).child(entry.error);
+    if (f.folder) body = div().p(20).text_size(13).line_height(1.5).text_color(c.fg3).child("A new folder that is its own git repository, so its files aren't listed here. Open it as a project to review them.");
+    else if (!entry || entry.loading) body = v_flex().p(20).child(skeleton(c, 4));
+    else if (entry.error) body = div().p(20).child(problem(c, humanizeGit(entry.error, "show this file's changes")));
     else if (entry.diff.binary || (!entry.diff.hunks.length && f.binary)) body = div().p(20).text_size(13).text_color(c.fg3).child("Binary file: no text diff to show.");
     else if (!entry.diff.hunks.length) body = div().p(20).text_size(13).text_color(c.fg3).child(f.status === "renamed" ? "Renamed without content changes." : "No text changes (mode or whitespace only).");
     else {
@@ -202,22 +210,30 @@ export class Review {
 
   hunk(c, d, f, h, i, lines, split) {
     const oldLen = h.lines.filter((l) => l.sign !== "+").length, newLen = h.lines.filter((l) => l.sign !== "-").length;
-    const key = `hunk:${d.root}:${f.path}:${i}:${f.add}:${f.del}`;
-    const note = ai.answer(key);
+    // The note belongs to this hunk's text: an edit to it (same counts or not) asks afresh.
     const text = h.lines.map((l) => l.sign + l.code).join("\n").slice(0, 12000);
+    const key = `hunk:${d.root}:${f.path}:${hash(text)}`;
+    const note = ai.answer(key);
     const noteRow = note
       ? h_flex().gap(10).items_start().px(14).py(10).border_b(1).border_color(c.lineSoft).bg(c.w(0.05))
         .child(ic("lightbulb", 14, c.fg3).mt(3))
-        .child(div().flex_1().text_size(13).line_height(1.5).text_color(note.status === "error" ? c.error : c.fg2)
-          .child(note.status === "loading" ? "Reading this hunk…" : note.text))
-        .child(note.status === "done" ? aiBadge(c, "AI note") : note.status === "error" ? button(c, `retry-${i}`, "ghost", "Retry", (_e, cx) => { ai.forget(key); ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx); }) : div())
-      : h_flex().id(`explain-hunk-${i}`).gap(8).items_center().px(14).py(7).border_b(1).border_color(c.lineSoft).text_size(12).font_weight(500)
-        .text_color(c.fg2).cursor_pointer().hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
-        .on_click((_e, cx) => ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx))
-        .child(ic("lightbulb", 12)).child("Explain this hunk").child(div().text_color(c.fg3).font_weight(400).child("· runs Claude on demand"));
-    const head = h_flex().gap(12).px(14).py(8).border_b(1).border_color(c.lineSoft).bg(c.w(0.015)).font_family(F.mono).text_size(11.5).text_color(c.fg3)
+        .child(note.status === "error" && note.title
+          ? div().flex_1().min_w(0).font_family(F.sans).child(problem(c, note))
+          : div().flex_1().text_size(13).line_height(1.5).text_color(note.status === "error" ? c.error : c.fg2)
+            .child(note.status === "loading" ? "Reading this hunk…" : note.text))
+        .child(note.status === "done" ? aiBadge(c, "AI note") : note.status === "error" ? button(c, `retry-${i}`, "ghost", "Try again", (_e, cx) => { ai.forget(key); ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx); }) : div())
+      : null;
+    // Explain lives in the hunk's header: one quiet control, its cost said in the tooltip.
+    const explain = note ? null : h_flex().id(`explain-hunk-${i}`).ml_auto().flex_none().h(24).px(8).gap(6).items_center().rounded(6)
+      .font_family(F.sans).text_size(12).font_weight(500).text_color(c.fg3).cursor_pointer()
+      .hover((s) => s.bg(c.w(0.05)).text_color(c.fg))
+      .tooltip("A one- or two-sentence note on this hunk. Runs Claude on demand, read-only")
+      .on_click((_e, cx) => ai.ask(key, { prompt: ai.hunkPrompt(f.path, text), cwd: d.root, on: d.on }, cx))
+      .child(ic("lightbulb", 12)).child("Explain");
+    const head = h_flex().h(36).gap(12).px(14).items_center().border_b(1).border_color(c.lineSoft).bg(c.w(0.015)).font_family(F.mono).text_size(11.5).text_color(c.fg3)
       .child(div().flex_none().child(`@@ −${h.oldStart},${oldLen} +${h.newStart},${newLen} @@`))
-      .child(div().min_w(0).truncate().text_color(c.fg2).child(h.context));
+      .child(div().min_w(0).truncate().text_color(c.fg2).child(h.context))
+      .when(Boolean(explain), (e) => e.child(explain));
     let rows;
     if (split) {
       const cell = (row, side, border) => {
@@ -239,6 +255,6 @@ export class Review {
         .children(lines.map((l) => lineRow(c, { n: l.sign === "-" ? l.old : l.new, sign: l.sign, code: l.code })));
     }
     return v_flex().rounded(10).border(1).border_color(c.lineSoft).bg(c.term).overflow_hidden()
-      .child(head).child(noteRow).child(rows);
+      .child(head).when(Boolean(noteRow), (e) => e.child(noteRow)).child(rows);
   }
 }

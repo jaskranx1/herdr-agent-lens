@@ -78,6 +78,43 @@ herdr-app do layout.switch --name agent-lens
 
 ### What's new
 
+- **Much lighter on CPU:** nothing loops any more. Pulsing status dots, "breathing" lines and the
+  spinning ring in the crew list each repainted the whole window ~30 times a second; with a big
+  repository open that kept Herdr at 50–86% of a core (measured on a 1920 px window). Now the one
+  working spinner steps 4 times a second, and Herdr idles at 3–16%.
+- **Build feels faster:** new steps appear within about a quarter second (Agent Lens watches the
+  session log's folder instead of polling every 2 s), and only the three newest edit cards start
+  open (older ones open with a click), so each frame has far less to lay out.
+- **Lite mode switch** in the sidebar, above Settings (see Lite mode below).
+- **Usage limits instead of the model** in the Session card: your Claude plan's 5-hour and weekly
+  limits, each with a meter and its reset time (needs a one-time setup, see Usage limits below).
+- **Plain-language errors:** git, terminal and Claude failures say what happened, why and what to
+  do (`humanize.js`), with the raw text small underneath, and Fetch/Pull/Push again or Try again
+  where it helps.
+- **A draft per agent:** text you type for one session no longer follows you to another.
+- **Changes:** diffs refresh when a file's content changes even if its line counts don't; switching
+  between terminals in one repository keeps everything; untracked files are capped at 500 (an
+  unignored virtualenv stays fast); file names like `[id].vue` are taken literally; review marks
+  lapse when the file changes again; "Explain" sits in each hunk's header; one line of totals.
+- **Understand:** an explanation stays visible (marked "Written for an earlier version", with
+  Update) when the agent keeps editing; replies with code blocks parse; the Learn panel updates
+  when an explanation finishes; double-clicked questions run once; very large or non-English
+  diffs fit; explanations run `claude -p` at medium effort (faster, lighter on your plan).
+- **Activity:** messages that start with pasted text show; a compaction shows as "Conversation
+  compacted", not as your message; the timeline keeps following new events past 250; coming back
+  after a long absence starts cleanly from the end of the log; no duplicate events.
+- **Git panel:** an action finishes in the repository it started in even if you switch tabs; the
+  private-file guard sees files inside new folders; the graph opens on the current branch in
+  repositories with more than 50 branches and never draws a commit on another lane; history caps
+  at 500 commits; a failed background fetch backs off instead of retrying; amend/undo are refused
+  once HEAD is on any remote; Push (Force) adds `--force-if-includes`; a deleted upstream branch is
+  said plainly; Pull (Rebase) uses `--autostash` and aborts only a rebase it started; the commit
+  message stays until a commit succeeds; Enter never pushes; switching branches asks first;
+  Initialize refuses inside an existing repository; sentence-case headers and one quiet branch
+  label per commit row.
+- **Linux:** session logs are read correctly (GNU `stat` first), and shortcut hints show Ctrl+Shift
+  rather than ⌘.
+
 - **Look:** warm charcoal panels with rounded corners on a dark frame, one amber accent for tabs
   and selection, white primary buttons, green status pills, underline tabs; no glows or skyline;
   a flat brand mark; Geist and JetBrains Mono (both ship with Herdr); hover and press states on
@@ -104,7 +141,7 @@ herdr-app do layout.switch --name agent-lens
   Mode, Actions); the round main button is Send, or Stop while the agent works.
 - **Glass menus:** menus, pickers and dropdowns float as frosted-looking glass (a translucent
   tint, a light top edge and a soft shadow).
-- **Session panel:** a raised white card with the agent, its live context and its model, then the
+- **Session panel:** a raised white card with the agent, its live context and your plan's usage limits, then the
   numbers you check most (time working, last reply) as tiles, the current task and plan, and recent
   activity. It fits on one screen with no scrollbar: Recent activity shows as many steps as fit, and
   **View all** opens the rest in Activity.
@@ -129,10 +166,34 @@ herdr-app do layout.switch --name agent-lens
 
 ## Lite mode (low-end laptops)
 
-On a machine with 4 or fewer CPU cores or under 8 GB of memory, Agent Lens switches to lite mode
-by itself: no always-on animations (each one repaints the whole window every frame), polls about
-half as often, and smaller first reads of long session logs. Force it from the command palette:
-**Agent Lens: Lite mode on / off / automatic**.
+Agent Lens has no looping animations at all (each one repaints the whole window every frame). Lite
+mode goes further: the working spinner stands still, agents and git are checked about half as
+often, and long session logs are read from their last 1 MB instead of 3 MB. On a machine with 4 or
+fewer CPU cores or under 8 GB of memory it turns on by itself.
+
+Turn it on or off with the **Lite mode** switch in the sidebar, above Settings ("Auto" next to it
+means it's chosen for this computer), or from the command palette: **Agent Lens: Lite mode on /
+off / automatic**.
+
+## Usage limits (optional)
+
+The Session card shows your Claude plan's 5-hour and weekly limits. Claude Code reports them only
+to status line scripts, so set one up once:
+
+```sh
+cp extras/usage-limits-statusline.sh ~/.claude/
+chmod +x ~/.claude/usage-limits-statusline.sh
+```
+
+Then add this to `~/.claude/settings.json` (it needs `jq`):
+
+```json
+"statusLine": { "type": "command", "command": "~/.claude/usage-limits-statusline.sh" }
+```
+
+The script prints nothing (your terminal looks the same) and saves the latest figures to
+`~/.claude/usage-limits.json`. They appear after Claude's next reply, on Claude.ai plans only. If
+you already use a status line, call the script from yours and pipe it the same input.
 
 ## What it can access
 
@@ -145,7 +206,9 @@ Herdr mods are trusted code, so read this before installing. Agent Lens:
   `open`/`xdg-open` for GitHub links, `hc` (Herdr's own CLI: reads agent screens, and types into
   an agent only when you send from the composer), `sh` for small read-only file scripts, and
   `osascript` when you paste into the composer (macOS).
-- **Reads files outside its folder:** agent session logs (`~/.claude/projects/`,
+- **Reads files outside its folder:** your plan's usage limits (`~/.claude/usage-limits.json`, if
+  you set up the status line script), agent session logs (`~/.claude/projects/`, watched for
+  changes while Build shows them,
   `~/.claude/sessions/` to tell which session a terminal runs, `~/.codex/sessions/`,
   `~/.codex/models_cache.json`), your Claude Code command and skill
   names (`~/.claude/commands`, `~/.claude/skills`, and the project's `.claude/`), and the git
@@ -158,13 +221,14 @@ Herdr mods are trusted code, so read this before installing. Agent Lens:
   a remote branch or tag ask first), keeping the current or incoming side of a conflicted file,
   `git init` (never in a home folder) and `git clone` into a folder you pick. Discard and Discard
   All ask first. It force-pushes only from **Push (Force)**, after a confirm, with
-  `--force-with-lease` (it refuses if someone pushed since your last fetch). It never edits your
+  `--force-with-lease --force-if-includes` (it refuses if the remote has commits you haven't
+  integrated, even after a background fetch). It never edits your
   files' contents itself.
 - **Network:** the mod makes no web requests itself. Git talks to your remote when you click
   Fetch/Pull/Push/Clone (and fetches quietly every 10 minutes while the Git panel is open, once you've
   fetched before). Git never prompts for a password from the panel: a missing login fails with a
   hint. Clicking an Explain / Ask button runs
-  `claude -p` locally, which talks to Anthropic with your own Claude Code login. That run is
+  `claude -p` locally (at medium effort), which talks to Anthropic with your own Claude Code login. That run is
   read-only (`Read`, `Grep`, `Glob` only; no shell, edits, web, subagents or MCP servers; the
   repository's own `.claude/` settings and `.mcp.json` are ignored; hooks off; not saved).
 - Files you attach to an agent on another machine are copied there with `hc put`.

@@ -31,6 +31,7 @@ export function visual(c, e) {
     case "edit": return { icon: e.tool === "Write" ? "file-plus-2" : "file-pen", tone: c.fg3 };
     case "plan": return { icon: "list-todo", tone: c.fg3 };
     case "prompt": return { icon: "message-square-text", tone: c.tertiary };
+    case "warning": return { icon: "triangle-alert", tone: c.warning };
     default: return { icon: "message-square-text", tone: c.fg3 };
   }
 }
@@ -41,7 +42,8 @@ export function eventIcon(c, e, size = 28) {
     .child(v.icon ? ic(v.icon, Math.round(size * 0.47), v.tone) : spinner(c));
 }
 
-const dur = (ms) => (ms == null ? null : ms < 1000 ? `${ms}ms` : ms < 60000 ? `${(ms / 1000).toFixed(1)}s` : `${Math.floor(ms / 60000)}m ${Math.round((ms % 60000) / 1000)}s`);
+// Whole seconds past a minute, rounded once (119.6 s is "2m 0s", not "1m 60s").
+const dur = (ms) => { if (ms == null) return null; if (ms < 1000) return `${ms}ms`; if (ms < 59950) return `${(ms / 1000).toFixed(1)}s`; const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}m ${s % 60}s`; };
 export { dur };
 
 export class Activity {
@@ -61,15 +63,19 @@ export class Activity {
     this.drawnStamp = sessionStamp();
     const S = session();
     if (!S.data) {
-      const [title, body] = REASONS[S.reason] ?? ["Reading the session…", "Looking for the agent's transcript."];
+      const [title, body] = REASONS[S.reason] ?? ["Reading the session…", "Looking for the agent's session log."];
+      // A log that couldn't be read: which file, quietly.
+      const file = S.reason === "unreadable" ? S.found?.file ?? null : null;
       return v_flex().size_full().bg(c.bg).items_center().justify_center()
-        .child(emptyState(c, ic("activity", 18, c.fg3), title, body, button(c, "lens-open-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build"))));
+        .child(emptyState(c, ic("activity", 18, c.fg3), title, body, button(c, "lens-open-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build")), file));
     }
     const events = S.data.events;
     const visible = events.filter((e) => matches(e, this.filter)).slice(-250);
     const running = S.agent?.status === "working";
-    if (visible.length !== this.count) {
-      this.count = visible.length;
+    // Follow new events: the last one's id, not the count (the count stays at 250 once full).
+    const lastId = visible.at(-1)?.id ?? null;
+    if (lastId !== this.count) {
+      this.count = lastId;
       if (visible.length) this.scroll.scroll_to_item(visible.length - 1);
     }
     const selected = shared("lens.event");
@@ -81,7 +87,7 @@ export class Activity {
         .child(div().text_color(A(c.fg3, 0.7)).tooltip(S.found?.how === "session" ? "Matched by the running session's ID" : S.found?.how === "title" ? "Matched by the session title" : "Matched as the newest session log in this folder").child(`· ${S.data.title ?? `${S.agent?.program?.name ?? "Agent"} session`}`)));
     if (!visible.length) {
       return v_flex().size_full().bg(c.bg).child(bar).child(v_flex().flex_1().items_center().pt(80)
-        .child(emptyState(c, ic("circle-check", 18, c.success), this.filter === "errors" ? "No errors in this session" : "Nothing here yet", "Events of this type appear as the agent works.",
+        .child(emptyState(c, ic("circle-check", 18, c.success), this.filter === "errors" ? "No errors in this session" : "Nothing here yet", this.filter === "errors" ? "Failed commands and tool errors show up here if any happen." : "Events of this kind show up here as the agent works.",
           button(c, "lens-all", "secondary", "Show all events", (_e, cx) => { this.filter = "all"; cx.notify(); }))));
     }
     return v_flex().size_full().bg(c.bg)
@@ -132,7 +138,7 @@ export class Activity {
     if (e.kind === "edit") {
       const S = store();
       const rel = S.root && e.detail?.startsWith(S.root + "/") ? e.detail.slice(S.root.length + 1) : null;
-      const inDiff = rel && S.data?.files.some((f) => f.path === rel);
+      const inDiff = rel && Boolean(S.data?.paths?.has(rel));
       return box(v_flex().p(12).gap(10).bg(c.w(0.015))
         .when(Boolean(e.before), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("Before")).child(codeSample(c, e.before)))
         .when(Boolean(e.after), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("After")).child(codeSample(c, e.after)))

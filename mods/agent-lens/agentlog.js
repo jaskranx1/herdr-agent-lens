@@ -69,7 +69,7 @@ export async function findTranscript(agent, cwd, on) {
   // The newest transcripts there, with their mtime and size. Titles are grepped only from the
   // bytes added since the last look (transcripts grow to tens of MB; re-reading them all each
   // minute was the costliest thing this did).
-  const list = 'for d in "$@"; do [ -d "$d" ] && ls -t "$d"/*.jsonl 2>/dev/null | head -n 5; done | while IFS= read -r f; do s=$(stat -f "%m %z" "$f" 2>/dev/null || stat -c "%Y %s" "$f"); printf "%s\\t%s\\n" "$s" "$f"; done';
+  const list = 'for d in "$@"; do [ -d "$d" ] && ls -t "$d"/*.jsonl 2>/dev/null | head -n 5; done | while IFS= read -r f; do s=$(stat -c "%Y %s" "$f" 2>/dev/null || stat -f "%m %z" "$f"); printf "%s\\t%s\\n" "$s" "$f"; done';
   let out;
   try { out = await exec("sh", ["-c", list, "sh", ...folders(cwd, homeDir)], { on, timeout: 15000 }); } catch { return null; }
   const rows = out.stdout.split("\n").filter(Boolean).map((l) => {
@@ -114,7 +114,7 @@ export async function readContext(file, on) {
   const had = CONTEXT.get(file);
   try {
     // First line: the file's size. "same" when unchanged, else the newest usage lines.
-    const script = 's=$(stat -f %z "$1" 2>/dev/null || stat -c %s "$1"); echo "$s"; [ "$s" = "$2" ] && { echo same; exit 0; }; tail -c 1500000 "$1" | grep -a \'"type":"assistant"\' | grep -a \'"usage"\' | tail -n 8';
+    const script = 's=$(stat -c %s "$1" 2>/dev/null || stat -f %z "$1"); echo "$s"; [ "$s" = "$2" ] && { echo same; exit 0; }; tail -c 1500000 "$1" | grep -a \'"type":"assistant"\' | grep -a \'"usage"\' | tail -n 8';
     const r = await exec("sh", ["-c", script, "sh", file, String(had?.size ?? -1)], { on, timeout: 10000 });
     const nl = r.stdout.indexOf("\n");
     const size = Number(r.stdout.slice(0, nl));
@@ -160,7 +160,9 @@ const META = /^\{"type":"(ai-title|last-prompt|permission-mode)"/;
 
 // Size, then (if it grew past `$2`) the new bytes from `$2` on, in one process: polls that find
 // nothing new cost one short exec and no parsing.
-const READ_NEW = 's=$(stat -f %z "$1" 2>/dev/null || stat -c %s "$1") || exit 1; echo "$s"; [ "$s" -gt "$2" ] 2>/dev/null && tail -c +"$(($2 + 1))" "$1" | head -c "$(($s - $2))"; exit 0';
+// More than `$3` new bytes (back after a long absence): only the size, and the reader starts
+// over from the file's last bytes (reading it all overran exec's output limit and landed mid-line).
+const READ_NEW = 's=$(stat -c %s "$1" 2>/dev/null || stat -f %z "$1") || exit 1; echo "$s"; [ "$s" -gt "$2" ] 2>/dev/null && [ "$(($s - $2))" -le "$3" ] && tail -c +"$(($2 + 1))" "$1" | head -c "$(($s - $2))"; exit 0';
 
 /** Parsed session: events, plan, context use, model, title. Reads only what was appended since
  *  the last call (byte offsets), so a live view can poll it cheaply. */
@@ -168,19 +170,31 @@ export const readTranscript = (file, on) => readLog(file, on, () => new Parser()
 
 /** The incremental reader behind every agent's log: `makeParser()` gives an object with
  *  `feed(line)`, `snapshot()` and a `started` field. Exported for the Codex reader. */
-export async function readLog(file, on, makeParser) {
+// One read per file at a time: two overlapping reads (a quick switch away and back) fed the same
+// bytes twice and duplicated events (and their row ids).
+const INFLIGHT = new Map();
+export function readLog(file, on, makeParser) {
+  const k = `${on ?? ""}\n${file}`;
+  const have = INFLIGHT.get(k);
+  if (have) return have;
+  const p = readLogOnce(file, on, makeParser).finally(() => INFLIGHT.delete(k));
+  INFLIGHT.set(k, p);
+  return p;
+}
+
+async function readLogOnce(file, on, makeParser) {
   let st = CACHE.get(file);
   let size, text = null;
   try {
     // Not read before: only its size here (an offset past any size), then its last INITIAL bytes below.
-    const r = await exec("sh", ["-c", READ_NEW, "sh", file, String(st ? st.offset : Number.MAX_SAFE_INTEGER)], { on, timeout: 20000 });
+    const r = await exec("sh", ["-c", READ_NEW, "sh", file, String(st ? st.offset : Number.MAX_SAFE_INTEGER), String(initialBytes())], { on, timeout: 20000 });
     if (r.code !== 0) return st?.data ?? null;
     const nl = r.stdout.indexOf("\n");
     size = Number(r.stdout.slice(0, nl));
-    if (st && size >= st.offset) text = r.stdout.slice(nl + 1);
+    if (st && size >= st.offset && size - st.offset <= initialBytes()) text = r.stdout.slice(nl + 1);
   } catch { return st?.data ?? null; }
   if (!Number.isFinite(size)) return null;
-  if (!st || size < st.offset) {
+  if (!st || size < st.offset || size - st.offset > initialBytes()) {
     const start = Math.max(0, size - initialBytes());
     st = { parser: makeParser(), offset: start, skipFirst: start > 0, data: null, version: 0 };
     CACHE.set(file, st);
@@ -213,6 +227,9 @@ export async function readLog(file, on, makeParser) {
   return st.data;
 }
 
+/** A message with pasted text: the wrapper tags go, the words stay. */
+const unwrapPaste = (t) => (t.includes("pasted_content") ? t.replace(/<\/?pasted_content\b[^>]*>/g, "").trim() || "(pasted text)" : t);
+
 function textOf(content) {
   if (typeof content === "string") return content;
   if (Array.isArray(content)) return content.filter((x) => x?.type === "text").map((x) => x.text).join("\n");
@@ -244,6 +261,21 @@ class Parser {
     if (d.type === "assistant") this.assistant(d, m, at);
     else if (d.type === "user" && !d.isMeta) this.user(d, m, at);
     else if (d.type === "attachment") this.queued(d, at);
+    else if (d.type === "system" && d.subtype === "local_command") this.printed(d, typeof d.content === "string" ? d.content : "", at);
+    else if (d.type === "system") this.warning(d, at);
+  }
+
+  /** Claude Code's own warnings, e.g. "Unknown command: /x" for a message that starts with a
+   *  command it doesn't have. It drops that message (the model never sees it), so this is the
+   *  only trace of it; the words it dropped come on a second line, kept with the first. */
+  warning(d, at) {
+    if (d.subtype !== "informational" || (d.level !== "warning" && d.level !== "error")) return;
+    const text = typeof d.content === "string" ? d.content.trim() : "";
+    if (!text) return;
+    const args = /^Args from unknown skill:\s*([\s\S]*)$/.exec(text);
+    const last = this.events.at(-1);
+    if (args && last?.kind === "warning" && /^Unknown (command|skill)/.test(last.title)) { last.args = args[1].trim().slice(0, 2000); return; }
+    this.push({ id: `${d.uuid}-w`, kind: "warning", time: at, title: firstLine(text, 300), body: text, status: "ok" });
   }
 
   /** A message you sent while the agent was working. Claude Code files it as a queued command
@@ -252,7 +284,7 @@ class Parser {
   queued(d, at) {
     const q = d.attachment;
     if (q?.type !== "queued_command" || q.isMeta || !(q.humanTurn || q.origin?.kind === "human")) return;
-    const text = (typeof q.prompt === "string" ? q.prompt : textOf(q.prompt)).trim();
+    const text = unwrapPaste((typeof q.prompt === "string" ? q.prompt : textOf(q.prompt)).trim());
     if (!text || text.startsWith("<")) return;
     this.prompt(`${d.uuid ?? q.source_uuid}-q`, q.timestamp ?? at, text);
   }
@@ -291,6 +323,8 @@ class Parser {
   }
 
   user(d, m, at) {
+    // The summary Claude Code writes when it compacts the conversation: not something you said.
+    if (d.isCompactSummary) { this.push({ id: `${d.uuid}-k`, kind: "note", time: at, title: "Conversation compacted", status: "ok" }); return; }
     const content = m.content;
     if (Array.isArray(content) && content.some((x) => x?.type === "tool_result")) {
       for (const x of content) {
@@ -304,7 +338,7 @@ class Parser {
         if (e.kind === "command") {
           const lines = out.split("\n");
           e.output = lines.slice(0, 120).join("\n").slice(0, 12000) + (lines.length > 120 ? `\n… ${lines.length - 120} more lines` : "");
-          const code = /Exit code (\d+)/.exec(out);
+          const code = /^Exit code (\d+)/m.exec(out); // the shell's own line, not any mention of it
           e.exit = code ? Number(code[1]) : x.is_error ? 1 : 0;
         } else if (e.kind === "read" && !x.is_error) {
           e.meta = e.tool === "Read" ? `${out ? out.split("\n").length : 0} lines` : out ? `${out.split("\n").filter(Boolean).length} results` : null;
@@ -327,16 +361,23 @@ class Parser {
       this.push({ id: `${d.uuid}-c`, kind: "command", tool: "Slash", time: at, title: cmd, cmd, status: "ok", exit: 0 });
       return;
     }
+    if (this.printed(d, text, at)) return;
+    // Yours (typed or pasted): a paste comes wrapped in <pasted_content …>, which hid the message.
+    const said = d.origin?.kind === "human" ? unwrapPaste(text) : text;
+    if (!said || said.startsWith("<")) return;
+    this.prompt(`${d.uuid}-u`, at, said);
+  }
+
+  /** What a slash command printed (a user line before, a system/local_command line now): the
+   *  command card's output. True when the text was such output. */
+  printed(d, text, at) {
     const printed = /<local-command-std(out|err)>([\s\S]*?)<\/local-command-std(?:out|err)>/.exec(text);
-    if (printed) {
-      const out = printed[2].replace(/\x1b\[[0-9;]*m/g, "").trim();
-      const last = this.events.at(-1);
-      if (last?.tool === "Slash" && !last.output) { last.output = out.slice(0, 6000); if (printed[1] === "err") { last.status = "error"; last.exit = 1; } }
-      else if (out) this.push({ id: `${d.uuid}-o`, kind: "note", time: at, title: firstLine(out, 120), status: "ok" });
-      return;
-    }
-    if (text.startsWith("<")) return;
-    this.prompt(`${d.uuid}-u`, at, text);
+    if (!printed) return false;
+    const out = printed[2].replace(/\x1b\[[0-9;]*m/g, "").trim();
+    const last = this.events.at(-1);
+    if (last?.tool === "Slash" && !last.output) { last.output = out.slice(0, 6000); if (printed[1] === "err") { last.status = "error"; last.exit = 1; } }
+    else if (out) this.push({ id: `${d.uuid}-o`, kind: "note", time: at, title: firstLine(out, 120), status: "ok" });
+    return true;
   }
 
   push(e) {
