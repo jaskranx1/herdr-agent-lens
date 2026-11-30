@@ -11,7 +11,7 @@ const S = { cwd: null, on: null, root: null, data: null, error: null, at: 0, loa
 export const store = () => S;
 
 /** What a file holds now, as far as the diff cache is concerned: its kind, counts and content. */
-export const fileSig = (f) => `${f.status}:${f.add}:${f.del}:${f.oid ?? ""}`;
+export const fileSig = (f) => `${f.status}:${f.stages ?? ""}:${f.add}:${f.del}:${f.oid ?? ""}`;
 
 /** Refresh if older than `maxAge` ms; notifies `cx` when new data lands. */
 export function refresh(cx, maxAge = 3000) {
@@ -53,7 +53,7 @@ export function refresh(cx, maxAge = 3000) {
         const n = data.files.length;
         if ((shared("lens.changeCount") ?? 0) !== n) setShared("lens.changeCount", n);
         // Every view redraws when the change set itself changes (not on every poll).
-        const sigAll = `${root}|${[...sig].map(([p, v]) => p + v).join(",")}`;
+        const sigAll = `${root}|${data.merge ? `${data.merge.op}:${data.merge.conflicts}` : ""}|${[...sig].map(([p, v]) => p + v).join(",")}`;
         if (sigAll !== S.sig) { S.sig = sigAll; setShared("lens.changesSig", sigAll.length + ":" + Date.now()); }
       }
     } catch (e) {
@@ -136,4 +136,5 @@ export const FILE_STATUS = {
   modified: { label: "Modified", letter: "M", tone: "warning" },
   deleted: { label: "Deleted", letter: "D", tone: "error" },
   renamed: { label: "Renamed", letter: "R", tone: "purple" },
+  conflict: { label: "Conflict", letter: "!", tone: "error" },
 };

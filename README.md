@@ -85,6 +85,15 @@ herdr-app do layout.switch --name agent-lens
 
 ### What's new
 
+- **Resolve merge conflicts in Changes:** while a merge, rebase or cherry-pick has conflicts, a
+  merge bar shows what's going on (Abort, Commit merge / Continue) and conflicted files come first.
+  Each conflict shows Current and Incoming side by side with one-click Accept current / incoming /
+  both (either order) / base, ↑ ↓ between conflicts, Undo, Accept all, and **Resolve simple**,
+  which settles conflicts where only one side changed, both made the same change, or each changed
+  different lines. Mark as resolved stages the file once no markers are left; files deleted on one
+  side get Keep / Delete. Edits made elsewhere are never overwritten. Nothing changes when there's
+  no merge.
+
 - **This session beside the conversation:** in Build, right of Claude Code (rich view or real
   terminal): time working, last reply, when it started and the branch. It hides while the panel's
   Agent tab is open (that shows the same), and folds away with its button (bring it back from the
@@ -190,6 +199,33 @@ herdr-app do layout.switch --name agent-lens
   list in Clone (cloning by URL works without it).
 - Optional: [Claude Code](https://claude.com/claude-code) (rich Build view, Activity, and the
   on-click AI explanations) and Codex (rich Build view). Other agents show their live screen.
+
+## Try the merge conflict resolver
+
+`extras/merge-conflict-demo.sh` makes a small project stopped in the middle of a merge, with every
+kind of conflict the resolver handles. Run it again any time to start over.
+
+```sh
+sh extras/merge-conflict-demo.sh            # makes ~/merge-demo (or give another folder)
+herdr-app do space.new --name merge-demo --folder ~/merge-demo
+```
+
+Then pick **Changes**. What to try:
+
+1. **`src/auth/token.ts`, conflict 1:** both sides rewrote `isExpired`. Compare Current and
+   Incoming, show the base (clock icon), then pick Current, Incoming, Both or ⇅ (both, incoming
+   first). **Undo** puts it back.
+2. **`token.ts` conflict 2 and `src/config.ts`:** each side changed a different line. The card
+   says so; **Accept merged** or **Resolve simple** takes both edits line by line.
+3. **Accept all ▾:** one side in every conflict, or one side's whole file.
+4. **Mark as resolved** turns on once a file has no conflicts left; the file leaves the list.
+5. **`web/legacy-login.md`:** deleted on the incoming branch, changed on main: Keep file or Delete file.
+6. **Commit merge** turns on when no file has conflicts. Or **Abort merge** (press twice) to go back.
+7. Edit `token.ts` in an editor while it's open, then press a choice: Agent Lens refuses to
+   overwrite your edit and reads the file again.
+
+The demo commits as "Demo <demo@example.com>" inside its own folder only. Delete the folder (and
+close its project in Herdr) when you're done.
 
 ## Lite mode (low-end laptops)
 

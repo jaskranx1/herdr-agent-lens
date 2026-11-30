@@ -26,17 +26,30 @@ export async function repoOf(cwd, on) {
 
 const STATUS = { A: "added", M: "modified", D: "deleted", R: "renamed", C: "added", T: "modified" };
 
+// Line 1: the branch; line 2: merge | rebase | cherry-pick | revert | none; then what it's about
+// (the merge message's first line, or the branch a rebase is moving). Reads files only.
+const BRANCH_AND_OP = 'git symbolic-ref -q --short HEAD; [ $? -eq 0 ] || echo; g=$(git rev-parse --git-dir 2>/dev/null) || { echo none; exit 0; }; '
+  + 'if [ -d "$g/rebase-merge" ] || [ -d "$g/rebase-apply" ]; then echo rebase; h=$(cat "$g/rebase-merge/head-name" "$g/rebase-apply/head-name" 2>/dev/null | head -n 1); echo "${h#refs/heads/}"; '
+  + 'elif [ -f "$g/MERGE_HEAD" ]; then echo merge; head -n 1 "$g/MERGE_MSG" 2>/dev/null; '
+  + 'elif [ -f "$g/CHERRY_PICK_HEAD" ]; then echo cherry-pick; head -n 1 "$g/MERGE_MSG" 2>/dev/null; '
+  + 'elif [ -f "$g/REVERT_HEAD" ]; then echo revert; head -n 1 "$g/MERGE_MSG" 2>/dev/null; else echo none; fi; exit 0';
+
 /** Every uncommitted change against HEAD (staged, unstaged and untracked), with line counts. */
 export async function changes(root, on) {
   const head = await git(["rev-parse", "--verify", "-q", "HEAD"], root, on);
   const hasHead = head.code === 0;
   const base = hasHead ? "HEAD" : EMPTY_TREE;
-  const [names, nums, others, branch] = await Promise.all([
+  const [names, nums, others, info, unmerged] = await Promise.all([
     git(["diff", base, "--name-status", "-M", "-z", "--no-ext-diff", "--no-textconv"], root, on),
     git(["diff", base, "--numstat", "-M", "-z", "--no-ext-diff", "--no-textconv"], root, on),
     git(["ls-files", "--others", "--exclude-standard", "-z"], root, on),
-    git(["symbolic-ref", "-q", "--short", "HEAD"], root, on),
+    // The branch and any merge / rebase / cherry-pick / revert in progress, in one process.
+    exec("sh", ["-c", BRANCH_AND_OP], { cwd: root, on, timeout: 10000 }),
+    // Conflicts: `git diff HEAD` shows a conflicted file as plain "M" (or not at all when the
+    // worktree still matches HEAD), so they come from the index's unmerged entries. Cheap: no files read.
+    git(["ls-files", "-u", "-z"], root, on),
   ]);
+  const [branchLine = "", opLine = "none", ...about] = info.code === 0 ? info.stdout.split("\n") : [];
   if (names.code !== 0) throw new Error(names.stderr.trim() || "git diff failed");
 
   const files = [];
@@ -99,10 +112,24 @@ export async function changes(root, on) {
       }
     } catch {}
   }
+  // Unmerged entries: "mode sha stage\tpath" with stage 1 (base), 2 (current), 3 (incoming).
+  const stages = new Map();
+  for (const rec of unmerged.code === 0 ? unmerged.stdout.split("\0") : []) {
+    const tab = rec.indexOf("\t");
+    if (tab < 0) continue;
+    const path = rec.slice(tab + 1), stage = rec.slice(tab - 1, tab);
+    stages.set(path, (stages.get(path) ?? "") + stage);
+  }
+  for (const [path, st] of stages) {
+    let f = byPath.get(path);
+    if (!f) { f = { path, oldPath: null, status: "conflict", add: 0, del: 0, binary: false, untracked: false }; files.push(f); byPath.set(path, f); }
+    f.status = "conflict"; f.stages = [...st].sort().join(""); f.untracked = false; f.folder = false;
+  }
   // What each changed file holds now, so a diff is re-read when its content changes even if its
   // line counts don't (foo = 2 -> foo = 3). One git process for all; --no-filters: a repository's
   // clean filters (programs from its config) never run. Deleted files and folders have none.
-  const hashable = files.filter((f) => f.status !== "deleted" && !f.folder).slice(0, 300);
+  // (A conflict deleted on both sides has no file to hash; one missing path fails the whole call.)
+  const hashable = files.filter((f) => f.status !== "deleted" && !f.folder && f.stages !== "1").slice(0, 300);
   if (hashable.length) {
     try {
       const r = await git(["hash-object", "--no-filters", "--", ...hashable.map((f) => f.path)], root, on, 15000);
@@ -113,10 +140,13 @@ export async function changes(root, on) {
   files.sort((x, y) => x.path.localeCompare(y.path));
   const sum = (k) => files.reduce((s, f) => s + f[k], 0);
   const by = (s) => files.filter((f) => f.status === s).length;
+  const op = ["merge", "rebase", "cherry-pick", "revert"].includes(opLine.trim()) ? opLine.trim() : null;
   return {
-    root, on, hasHead, branch: branch.code === 0 ? branch.stdout.trim() : null,
+    root, on, hasHead, branch: branchLine.trim() || null,
     files, moreUntracked,
-    totals: { files: files.length, add: sum("add"), del: sum("del"), added: by("added"), modified: by("modified"), deleted: by("deleted"), renamed: by("renamed") },
+    // A merge (etc.) in progress: what it is ("Merge branch 'feature'", the branch being rebased).
+    merge: op || stages.size ? { op, about: about.join(" ").trim() || null, conflicts: stages.size } : null,
+    totals: { files: files.length, add: sum("add"), del: sum("del"), added: by("added"), modified: by("modified"), deleted: by("deleted"), renamed: by("renamed"), conflict: by("conflict") },
   };
 }
 

@@ -11,6 +11,8 @@ import { age } from "./perf.js";
 import { splitRows, hash, MAX_UNTRACKED } from "./git.js";
 import { mode, setMode, showPanel, level } from "./ctx.js";
 import * as ai from "./ai.js";
+import { Conflicts } from "./conflicts.js";
+import { knownLeft } from "./merge.js";
 
 const ROWS_SHOWN = 200; // a page of diff lines; more on request (a whole big diff is too slow to draw at once)
 
@@ -51,6 +53,7 @@ export class Review {
     this.closed = new Set();
     this.full = new Set();
     this.scroll = ScrollHandle.new();
+    this.conflicts = new Conflicts(); // the merge bar and the conflict resolver (only during a merge)
     refresh(cx, 0);
     poll(cx, () => mode() === "review");
   }
@@ -92,13 +95,18 @@ export class Review {
     }
     const d = S.data;
     if (!d.files.length) {
-      return v_flex().size_full().bg(c.bg).items_center().justify_center()
+      return v_flex().size_full().bg(c.bg)
+        .when(Boolean(d.merge), (e) => e.child(this.conflicts.bar(c, d)))
+        .child(v_flex().flex_1().items_center().justify_center()
         .child(emptyState(c, ic("git-compare-arrows", 18, c.fg3), "No uncommitted changes",
           `Everything in ${d.root.split("/").pop()} matches its last commit${d.branch ? ` on ${d.branch}` : ""}. Changes the agent makes appear here as soon as files change.`,
-          button(c, "lens-follow", "secondary", ["Follow activity", ic("arrow-right", 13)], () => setMode("activity"))));
+          button(c, "lens-follow", "secondary", ["Follow activity", ic("arrow-right", 13)], () => setMode("activity")))));
     }
-    const sel = d.files.find((f) => f.path === selectedFile(d.root)) ?? d.files[0];
+    // During a merge the conflicted files come first, and one is shown until you pick another file.
+    const conflicted = d.totals.conflict ? d.files.filter((f) => f.status === "conflict") : [];
+    const sel = d.files.find((f) => f.path === selectedFile(d.root)) ?? conflicted[0] ?? d.files[0];
     return v_flex().size_full().bg(c.bg)
+      .when(Boolean(d.merge), (e) => e.child(this.conflicts.bar(c, d)))
       .child(this.overview(c, d))
       .child(h_flex().flex_1().min_h(0).items_start()
         .child(this.fileTree(c, d, sel))
@@ -144,16 +152,36 @@ export class Review {
       }
     };
     // The tree is rebuilt only when the change set changes (a draw happens far more often).
-    if (this.treeFor !== d) { this.treeFor = d; this.treeNodes = tree(d.files); }
+    // Conflicted files are listed apart, first, during a merge.
+    if (this.treeFor !== d) { this.treeFor = d; this.treeNodes = tree(d.totals.conflict ? d.files.filter((f) => f.status !== "conflict") : d.files); }
     walk(this.treeNodes, 0);
     if (d.moreUntracked > 0) items.push(div().px(8).pt(8).text_size(12).line_height(1.5).text_color(c.fg3)
       .child(`${d.moreUntracked.toLocaleString("en-US")} more untracked files not listed. Add their folder to .gitignore, or commit them.`));
+    const conflicted = d.totals.conflict ? d.files.filter((f) => f.status === "conflict") : [];
+    const conflictRows = conflicted.map((f) => {
+      const on = f.path === sel.path, { dir, name } = splitPath(f.path), n = knownLeft(d.root, d.on, f.path);
+      // Two lines (name, then its folder): 44px, so the folder never runs into the next row.
+      return h_flex().id(`cfile-${f.path}`).h(44).flex_none().px(8).gap(8).rounded(8).items_center().text_size(13).cursor_pointer()
+        .when(on, (e) => e.bg(c.w(0.06)).text_color(c.fg)).when(!on, (e) => e.text_color(c.fg2).hover((s) => s.bg(c.w(0.03)).text_color(c.fg)))
+        .tooltip(f.path).on_click(() => selectFile(d.root, f.path))
+        .child(div().size(6).flex_none().rounded_full().bg(n === 0 ? c.success : c.error))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(div().truncate().line_height(1.3).font_weight(500).child(name))
+          .when(Boolean(dir), (e) => e.child(div().truncate().line_height(1.3).text_size(11.5).text_color(c.fg3).child(dir))))
+        .when(n != null, (e) => e.child(div().flex_none().font_family(F.mono).text_size(11).text_color(n ? c.fg3 : c.success).child(n ? String(n) : "✓")));
+    });
     return v_flex().id("lens-tree").w(220).flex_none().h_full().min_h(0).px(8).py(12).border_r(1).border_color(c.lineSoft).overflow_y_scrollbar()
-      .child(div().mb(6).px(8).text_size(11.5).font_weight(600).text_color(c.fg3).child("Changed files"))
+      .when(conflicted.length > 0, (e) => e
+        .child(h_flex().mb(6).px(8).gap(6).items_center().text_size(11.5).font_weight(600).text_color(c.fg3)
+          .child("Conflicts").child(div().font_family(F.mono).font_weight(400).text_color(c.error).child(String(conflicted.length))))
+        .children(conflictRows)
+        .child(div().h(16).flex_none()))
+      .when(items.length > 0, (e) => e.child(div().mb(6).px(8).text_size(11.5).font_weight(600).text_color(c.fg3).child("Changed files")))
       .children(items);
   }
 
   diffPane(c, d, f, cx) {
+    if (f.status === "conflict") return this.conflicts.pane(c, d, f, cx, d.files.filter((x) => x.status === "conflict").map((x) => x.path));
     const { dir, name } = splitPath(f.path);
     const st = FILE_STATUS[f.status];
     const wantSplit = (shared("lens.diffView") ?? "split") === "split";

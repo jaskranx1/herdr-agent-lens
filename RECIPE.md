@@ -287,6 +287,66 @@ redraw repaints the whole window. So:
 - `highlight()` caches each line's colored runs and merges same-colored tokens; `lineDiff`
   trims shared lines before its LCS. Answers persist only when one changed (`ai.version()`).
 
+## Merge conflicts in Changes (`merge.js`, `conflicts.js`, 2026-11-30)
+
+Shown only while git has a merge, rebase, cherry-pick or revert in progress, or unmerged files
+(a conflicting `stash pop`); otherwise Changes looks as before. Built from what the best tools do:
+VS Code's merge editor (Accept Current / Incoming / Both, conflicts remaining, Complete Merge),
+JetBrains' merge dialog (resolve simple conflicts, accept a whole side, undo) and GitHub's web
+resolver (one click per conflict, Mark as resolved).
+
+- **Detecting:** `git diff HEAD` shows a conflicted file as plain "M" (or not at all when the
+  worktree still matches HEAD), so `changes()` in `git.js` also reads `git ls-files -u -z` (index
+  only, cheap): each path's stages (1 base, 2 current, 3 incoming) → `status: "conflict"`,
+  `stages: "123"`. The branch read became one `sh` that also prints the operation in progress and
+  what it's about (MERGE_MSG's first line, or the branch a rebase moves): `data.merge = { op, about,
+  conflicts }`. `FILE_STATUS.conflict` = "Conflict", "!", coral.
+- **Merge bar** (above the totals): a 32px round badge (git-merge, warning tint; green check when
+  all resolved), "Merge in progress" 14px, "Merge branch 'x' · 2 files with conflicts" 12.5px;
+  Abort merge (secondary; a second press within 4 s aborts) and Commit merge / Continue rebase
+  (primary, off until no file has conflicts; `git commit --no-edit`, `git <op> --continue`, with
+  `GIT_EDITOR=true`). Results as a status card under it.
+- **File list:** "Conflicts N" first (44px two-line rows: coral dot, name, folder; the count left
+  once the file was opened, a green ✓ at 0), then "Changed files". A conflicted file is shown first.
+- **A conflicted file** replaces its diff with the resolver. Header: Conflict badge, path, "N
+  conflicts left" with ↑ ↓, Undo (this session's resolutions, newest first), Resolve simple (N),
+  Accept all ▾ (a floating menu: current / incoming in every conflict, keeping what merged cleanly;
+  or one side's whole file via `git checkout --ours|--theirs` + add), Mark as resolved (primary,
+  off while markers remain; `git add`). Body: unchanged text with line numbers, folded to 3 lines
+  each side of a conflict ("N unchanged lines" opens it); each conflict a 12px card: "Conflict 2 of
+  5", its line, a hint when one choice is obvious, then Accept merged (when the hint is a line merge),
+  Accept current (teal dot), Accept incoming (blue dot), Accept both, ⇅ both incoming first, and the
+  base toggle (history icon). Current (`secondary`, teal) and Incoming (`done`, blue) side by side
+  from 720px wide, stacked below; lines on a 6% tint with a 2px edge of their color; the marker
+  labels (HEAD, the branch) beside the side names. The base shows under them with Accept base.
+- **Resolve simple** (JetBrains): both sides the same → that; only one side changed the base →
+  that side; same line count everywhere and each line changed by at most one side → line by line
+  ("Each side changed different lines", the usual conflict git leaves for neighbouring edits).
+- **Base:** when markers have no base (git's default style), one `git merge-file -p --diff3` of the
+  index's three stages per file, on demand, matched to the file's conflicts by their two sides.
+- **Delete/modify, binary, too large:** a card says what happened ("Incoming deleted this file,
+  current changed it") with two choices (Keep file / Delete file, Keep incoming's version, or one
+  side's whole file).
+- **Safe writes:** `writeTextFile(path, text, expected)`: a file changed meanwhile (an editor, the
+  agent) is never overwritten; the card says so and it's read again. Undo writes back only if the
+  file is still what Agent Lens wrote. CRLF files keep CRLF; conflicts left alone keep their exact
+  lines. Remote projects: whole-file choices only.
+- **Light:** a file is read and parsed only when shown and again only when its content hash
+  changes; nothing polls; unchanged runs fold; at most 30 conflict cards are drawn (↑ ↓ and
+  "Show N more" widen it) and 400 lines per side ("Show all"); files over 4 MB get whole-file
+  choices only.
+- **Never stuck:** one step runs at a time; while it does, the merge bar shows a spinner and
+  "Working…". A step that hasn't answered in 45 s (5½ min for commit / continue / abort) lets go of
+  the buttons with a note; its late answer, if any, only refreshes the list.
+- **Narrow:** under ~1100px the choices drop "Accept" (Current, Incoming, Both, Merged; full words
+  in their tooltips) and the hint truncates, so each card's header stays one line.
+- **Demo:** `extras/merge-conflict-demo.sh [folder]` (default `~/merge-demo`) builds a project
+  mid-merge with a real choice, two line-by-line conflicts, a delete/modify file and a clean
+  incoming change; the README's "Try the merge conflict resolver" walks through it.
+- **Tested** (2026-11-30, real repositories): both-modified with base, accept each side, both,
+  undo, a refused stale write, the line-by-line merge, CRLF, delete/modify keep and delete, whole
+  sides, Abort, a rebase continued to the end, and a merge committed (37 checks).
+
 ## Git panel (`gitpanel.js`, `gitsync.js`)
 
 The context panel's Git tab, laid out like VS Code's Source Control view: one scrolling column,
