@@ -64,7 +64,8 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   (Model, Machine, Branch, Started) under a hairline; "This session" as three tiles (Context,
   Working for / Session, Last reply: figure first, unit or age under it, explanations in ⓘ
   tooltips) and one quiet "From <agent>'s session log" line.
-- **Session panel, main card:** the one bright thing in the panel: a near-white card with 28px
+- **Agent tab, main card** (the panel's first tab in Build, called "Agent" since 2026-11-30: it shows
+  the agent running in this tab; the top bar's tabs are the sessions): the one bright thing in the panel: a near-white card with 28px
   corners set in a thin off-white bezel (a 4px ring of `solid` at 12% with a 22% edge, 32px
   corners, `shadow_2xl`). Its fill shifts from `#ffffff` to warm off-white `#e8e3d9`
   (`vGradient` in `kit.js`: GPUI paints no gradients on elements and draws images "contain", so
@@ -78,14 +79,14 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   `extras/usage-limits-statusline.sh` set as Claude Code's statusLine (Claude Code reports
   `rate_limits` only to status line scripts). Honest states: Reading…, Not reported yet, Reset at…,
   and "<Agent> doesn't report usage limits" for other agents.
-- **Session panel, "This session" (secondary):** a raised dark tray (`raised`, 24px corners, 8px
+- **Agent tab, "This session" (secondary):** a raised dark tray (`raised`, 24px corners, 8px
   padding, 7% hairline) holding two inset tiles (`surface`, 16px corners): Working for (with a
   still green dot while the agent works; "Session" otherwise) and Last reply (28px figure,
   "tokens" beside it, its age under it, ⓘ tooltip). Side by side when the panel is 400px or
   wider, stacked otherwise. Under them quiet rows with icons: Started (history), Branch.
   Figures and units share a baseline by hand (bottom-aligned at line height 1, unit lifted
   2 to 3px) since GPUI doesn't align text baselines.
-- **Session panel fits one screen (no scrollbar):** the person asked for the whole Session view
+- **Agent tab fits one screen (no scrollbar):** the person asked for the whole Session view
   without scrolling. Session mode's root is `overflow_hidden` (Learn, Review and Details still
   scroll); the main card is compact (16px padding, 36px logo, 16px name, 34px figure, 26px model
   pill); the two tiles are always side by side (12px padding, 22px figures); "From session log"
@@ -94,16 +95,16 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   count; Recent activity takes the rest (`flex_1`, `min_h(0)`) and shows as many 32px rows as fit,
   counted in its `on_size_change` (window px ÷ `settings().zoom`), notifying only when the count
   changes (its height doesn't depend on its rows, so it settles at once).
-- **Floating surfaces (glass):** the Git "…" menu, quick pick and Commit ▾ menu, the composer's
-  Model / Effort / Mode dropdowns, and the Actions, crew-sort and review-mark popups use `glass()`
-  in `kit.js`: a translucent warm tint (`popover` at 84%), a 10% white hairline, a brighter 1px
-  line along the top edge and a large soft shadow; rows inside have 8px corners (14 outer less 6
-  padding). Popups are opened with `frame: "none"` so Herdr's opaque frame doesn't cover it.
-  GPUI can't blur what lies behind an element (Herdr's only blur, the layout's `window_blur`,
-  shows the desktop through the whole window), so this is frosted-looking glass, not a real
-  backdrop blur. Herdr's own menus (right-click, + New session) keep Herdr's look.
+- **Floating surfaces** (`glass()` in `kit.js`, the name kept): the Git "…" menu, quick pick and
+  Commit ▾ menu, the composer's Model / Effort / Mode dropdowns, the Copy · Quote bar, and the
+  Actions, crew-sort and review popups. Solid `popover` (one step lighter than the panels), a 10%
+  white hairline, a 12% light line along the top edge, a large soft shadow; rows inside have 8px
+  corners (14 outer less 6 padding). They were 84% see-through "glass" until 2026-11-30: GPUI can't
+  blur what lies behind an element (Herdr's only blur, the layout's `window_blur`, shows the desktop
+  through the whole window), so the page just showed through and read as broken. Popups open with
+  `frame: "none"` so Herdr's frame doesn't cover them. Herdr's own menus keep Herdr's look.
 - **Tabs:** the mode bar (Build · Understand · Changes · Activity) and the panel head
-  (Session · Files · Git, the first named after the mode) are underline tabs (`underlineTabs` in
+  (Agent · Files · Git, the first named after the mode) are underline tabs (`underlineTabs` in
   `kit.js`): 13.5px labels, a 2px amber line under the chosen one.
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.
@@ -121,9 +122,40 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   box that opens the command palette, panel toggle.
 - **Mode bar** 48px: segmented Build / Understand / Changes / Activity; the shown agent, its
   status and running time, and the branch.
-- **Context panel** 344px: header with Context / Files / Git; Context shows Session (Build),
+- **Context panel** 344px: header with Agent / Files / Git; the first tab shows Agent (Build),
   Learn (Understand), Review (Changes) or Details (Activity). Files is Herdr's own panel; Git is
   Agent Lens's (`gitpanel.js`, below).
+
+- **This session beside the conversation** (`rail.js`, layout block `rail` beside the `workbench`
+  stack in `workbench-row`, 288px, 256–360, drag the edge): only the Agent tab's "This session" tray
+  (Working for, Last reply, Started, Branch), with the fold button (`panel-right-close`, 24px) at
+  the right of its title, for the rich view and the real terminal alike. Same background as the
+  conversation (`term`) and no border, so it reads as a card beside it, not another panel; 16px
+  from the top, 8px from the conversation, 16px from the edge; 15px bottom-right corner (the
+  workbench's). The white Context + limits card stays only in the Agent tab (the person asked for
+  "This session" here, not the whole tab). `syncRail` (ctx.js, with `syncBuild`) shows it in Build
+  when the tab has an agent, it isn't folded (`shared("lens.sessionRail")`), and the context panel is
+  closed: on the Agent tab it would be the same tray twice, and on Files or Git it goes away too.
+  Folded: a `panel-right` button at the right of
+  the mode bar brings it back.
+- **Copy and paste** (`clip.js`):
+  - Rich view: every reply is selectable Markdown (`TextView`), short ones too (their bubble width
+    is estimated at 6.9px a character, capped at the column). A settled mouse selection opens a
+    floating Copy · Quote bar under it (a `frame: "none"` popup, role `selbar`, `glass()`); Quote
+    puts the selection in the message box as "> …" lines in front of the draft
+    (`lens.composerFill` with `prepend`). ⌘C copies the selection while the view holds the
+    keyboard (`richSelection()`), and from the bar. Bylines ("Claude Code · 14:34", "You · 14:32")
+    end with a 20px Copy (the reply as Markdown, your message as typed), command rows have
+    Copy the command, and an open command shows "Output · N lines" with Copy output. A copied
+    button shows a check for 2 s.
+  - Terminal: ⌘C copies exactly (Herdr's `terminal.copy`); ⌘⇧C (`keys.json` `layout:agent-lens`,
+    and the palette's "Agent Lens: Copy clean text") copies the selection cleaned by
+    `cleanTerminalText`: Claude Code's ⏺ ⎿ ✻ marks and │ ╭─╮ box edges gone, the shared indent
+    removed, lines the terminal's width broke joined again (code fences, lists, headings, tables
+    and `$` lines kept as they are). A toast says how many lines.
+- **Narrow conversation** (rail or panel beside it): the composer measures the view
+  (`on_size_change`); under 820px the Model / Effort / Mode pills show only their values and the
+  agent pill only its logo; under 600px the agent pill goes (the mode bar names the agent).
 
 ## How it behaves
 
@@ -151,8 +183,9 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   when the agent's command menu lists them; otherwise they're erased. Other agents: no settings.
 - Understand/Changes/Activity are stack children
   (`layout.select {stack: "workbench"}`), also in the palette as "Agent Lens: … mode".
-- Changes: `git status`/`git diff HEAD` of the shown tab's folder; split or unified; per-file
-  review marks are personal (`shared("lens.reviews")`), never commits.
+- Changes: `git status`/`git diff HEAD` of the shown tab's folder; split or unified; no review
+  marks (the mark dropdown, Mark as reviewed, the Reviewed meter and the list's mark icons were removed
+  on 2026-11-30 at the person's request).
 - Understand: summary from git; "Explain these changes", code actions (Explain this code,
   function, line by line, why, what if removed, dependencies, example, edge cases), hunk notes,
   "Ask about changes" and file explanations run `claude -p` only on click, read-only
@@ -165,8 +198,8 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
 ## Built from
 
 `layouts/agent-lens.json` (root row: `sidebar` column [brand, projects, crew, footer] | `work`
-column [header, `work-body` row [`workbench-col` [modebar, `workbench` stack: build (tab
-active) / understand / review / activity] | `panel` [panel-head, `panel-body` stack: intel /
+column [header, `work-body` row [`workbench-col` [modebar, `workbench-row` row [`workbench` stack: build (tab
+active) / live / understand / review / activity | `rail`]] | `panel` [panel-head, `panel-body` stack: intel /
 files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `crew.js` and
 `header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
 unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
@@ -223,6 +256,23 @@ logs), `agents.js` (per-agent settings and the screen reader),
   `set_value("")`: `replace()` only swaps the selection, so `replace("")` on "/" changed nothing,
   fired `change` again, and looped forever (the 79 GB hang of 2026-11-28).
 
+## No blank conversation (2026-11-30)
+
+The whole mod shares one "shown session" (`session.js`). Switching agents used to empty it until
+the new agent's log was found and read (seconds while the Git panel or a big log loaded), and a
+reload of the mod (saving any of its files) emptied every view the same way. Now:
+
+- `MEMO`: each agent's last session (up to 8) is put back at once when it's shown again, and the
+  read underneath brings it up to date. A find that misses once, or a read that fails, keeps what
+  is drawn.
+- `sessionSnapshot()` / `restoreSnapshot()`: the rich view saves the shown session (newest 80 steps,
+  under 500 KB) to `localStorage("lens.session")` at most every 5 s when it changed, and puts it
+  back in `init`, so a reload draws the conversation at once.
+- `agentlog.js`: more than the first-read window (3 MB, 1 MB in lite mode) arriving at once (a
+  screenshot read by the agent) skips to the newest window but keeps the history parsed so far
+  (before, the parser started over and showed only the last few steps). Lines over 100 KB have
+  their base64 image data removed before `JSON.parse`.
+
 ## Keep it light (optimised 2026-11-28 after the window hung the laptop)
 
 Scripts run in QuickJS on the UI thread, every copy re-renders on any live change, and each
@@ -254,7 +304,10 @@ Top to bottom:
   has no upstream; a disabled Commit otherwise. Enter in the box runs the button. Commit takes only
   the staged files when any are staged, else every change (`git add -A` first: VS Code's smart
   commit); a grey line says which. Sync = fetch, pull (`--ff-only`, or `--rebase --autostash` when
-  both sides moved, aborted on conflict), push. Results show as a green/red note (Dismiss).
+  both sides moved, aborted on conflict), push. Results show as a status card (`statusCard`: `raised`, 12px corners, hairline, the icon in a 28px
+  round badge tinted 14% with its color, title 13px 500, words 12px, actions under the words, × at the
+  top right); the private-files and detached warnings and the merge-in-progress box use the same card.
+  The ▾ half opens the Commit menu floating under it (a `Popover`, 236px, rows 28px): it takes no room.
 - **Publish to GitHub** (only with no remote): accent-edged card. GitHub CLI signed in (`gh auth
   status`, checked a minute at most, local repos): name box, Public / Private, Publish → `gh repo
   create <name> --public|--private --source . --remote origin --push`, warning that public means
@@ -340,7 +393,9 @@ names and a .gitignore hint, and the commit box shows them in red with Commit of
 
 ## Lite mode (low-end laptops)
 
-`perf.js`. Sidebar switch above Settings (`chrome.js`), or the palette: "Agent Lens: Lite mode automatic / on / off" (`agent-lens.lite-*`, handled by the
+`perf.js`. Sidebar switch above Settings (`chrome.js`; flipping it posts a toast saying what changed,
+  since nothing on screen moves much: measured 2026-11-30 on a 10-core Mac with an agent working,
+  Herdr averaged 19.0% CPU with lite off and 14.5% with it on), or the palette: "Agent Lens: Lite mode automatic / on / off" (`agent-lens.lite-*`, handled by the
 mode bar copy's `nextCommand()`); the choice is `shared("lens.lite")`. Automatic (the default) turns
 it on when the machine has 4 or fewer CPU cores or under 8 GB of memory (`lens.lowEnd`, read once
 per start with `sysctl` on macOS, `nproc` and `/proc/meminfo` on Linux). Lite mode:

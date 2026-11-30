@@ -42,7 +42,8 @@ const hm = (d) => d.toTimeString().slice(0, 5);
 export function when(sec) {
   const d = new Date(sec * 1000);
   const now = new Date();
-  if (d.toDateString() === now.toDateString()) return hm(d);
+  // Today, or within the next day (a 5-hour window crossing midnight): the time is enough.
+  if (d.toDateString() === now.toDateString() || d - now < 86400000) return hm(d);
   if (d - now < 6 * 86400000) return `${DAYS[d.getDay()]} ${hm(d)}`;
   return `${MONTHS[d.getMonth()]} ${d.getDate()}`;
 }

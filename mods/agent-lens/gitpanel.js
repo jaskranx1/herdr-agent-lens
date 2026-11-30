@@ -288,65 +288,60 @@ export class GitPanel {
     const off = p.off || Boolean(busy);
     const busyLabel = { commit: "Committing…", "commit-push": "Committing & Pushing…", "commit-sync": "Committing & Syncing…", sync: "Syncing…", push: "Pushing…", pull: "Pulling…", rebase: "Pulling…", fetch: "Fetching…", stage: "Staging…", unstage: "Unstaging…", discard: "Discarding…", "commit-amend": "Amending…", undo: "Undoing…", merge: "Merging…", "rebase-onto": "Rebasing…", abort: "Aborting…", continue: "Continuing…", resolve: "Resolving…", stash: "Stashing…", "stash-apply": "Applying stash…", "stash-pop": "Popping stash…", "stash-drop": "Dropping stash…", "stash-clear": "Dropping stashes…", "create-from": "Creating branch…", rename: "Renaming…", "delete-force": "Deleting…", "delete-remote": "Deleting…", "remote-add": "Adding remote…", "remote-remove": "Removing remote…", "fetch-from": "Fetching…", "pull-from": "Pulling…", "push-to": "Pushing…", "push-force": "Force-pushing…", tag: "Tagging…", "tag-delete": "Deleting tag…", "tag-delete-remote": "Deleting tag…", "push-tags": "Pushing tags…", "checkout-commit": "Checking out…", "cherry-pick": "Cherry-picking…", revert: "Reverting…", "pr-checkout": "Checking out PR…", clone: "Cloning…", init: "Initializing…", switch: "Switching…", track: "Checking out…", create: "Creating branch…", delete: "Deleting…" }[busy];
     const fg = c.solidFg;
-    const half = (id) => h_flex().id(id).h_full().items_center().justify_center().on_mouse_down("left", stop)
+    const half = (id) => h_flex().id(id).h_full().items_center().justify_center()
       .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(A("#000000", 0.08))));
+    const hasRemote = S.remotes.length > 0 && !st.detached;
+    const anyStaged = st.files.some(isStaged);
+    // VS Code's Commit button menu, floating under the ▾ (a Popover: it takes no room, outside
+    // click and Esc close it). Rows 28px with 8px corners inside the 14px menu (6px padding).
+    const item = (id, icon, label, fn, enabled = true) => h_flex().id(id).h(28).px(10).gap(10).items_center().rounded(8).text_size(13)
+      .text_color(enabled ? c.fg : c.fg3).when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))).active((s) => s.bg(c.w(0.09))))
+      .on_mouse_down("left", stop)
+      .when(enabled, (e) => e.on_click((_e, cx) => { this.menu = false; fn(cx); cx.notify(); }))
+      .child(ic(icon, 14, enabled ? c.fg2 : A(c.fg3, 0.7))).child(label);
+    const sep = () => div().h(1).mx(4).my(4).bg(c.w(0.07));
+    const menuList = () => glass(c, v_flex().id("lens-git-commit-menu").w(236).mt(6).p(6))
+      .child(item("lens-git-m-commit", "check", "Commit", (cx) => this.commit(cx, "commit")))
+      .child(item("lens-git-m-push", "arrow-up", "Commit & Push", (cx) => this.commit(cx, "commit-push"), hasRemote))
+      .child(item("lens-git-m-sync", "refresh-cw", "Commit & Sync", (cx) => this.commit(cx, "commit-sync"), hasRemote && Boolean(st.upstream)))
+      .child(sep())
+      .child(item("lens-git-m-staged", "check", "Commit Staged", (cx) => this.commit(cx, "commit", { only: "staged" }), anyStaged))
+      .child(item("lens-git-m-all", "check", "Commit All", (cx) => this.commit(cx, "commit", { only: "all" })))
+      .when(Boolean(st.oid), (e) => e.child(sep())
+        .child(item("lens-git-m-amend", "pencil", "Commit (Amend)", (cx) => this.commit(cx, "commit-amend", { only: null })))
+        .when(anyStaged, (x) => x.child(item("lens-git-m-amend-s", "pencil", "Commit Staged (Amend)", (cx) => this.commit(cx, "commit-amend", { only: "staged" }))))
+        .child(item("lens-git-m-amend-a", "pencil", "Commit All (Amend)", (cx) => this.commit(cx, "commit-amend", { only: "all" }))));
+    const chevron = half("lens-git-menu").w(32).h(32).child(ic("chevron-down", 13));
     const btn = h_flex().h(32).rounded(10).overflow_hidden()
       .bg(off ? c.w(0.06) : c.solid).text_color(off ? c.fg3 : fg).text_size(13).font_weight(500)
-      .child(half("lens-git-main").flex_1().gap(6)
+      .child(half("lens-git-main").flex_1().gap(6).on_mouse_down("left", stop)
         .when(!off, (e) => e.on_click((_e, cx) => { this.menu = false; p.run(cx); }))
         .child(ic(p.icon, 14)).child(busyLabel ?? p.label))
       .when(Boolean(p.menu), (e) => e
         .child(div().w(1).h(16).bg(off ? c.w(0.08) : A(fg, 0.25)))
-        .child(half("lens-git-menu").w(28)
-          .when(!off, (x) => x.on_click((_e, cx) => { this.menu = !this.menu; cx.notify(); }))
-          .child(ic("chevron-down", 13))));
-    const hasRemote = S.remotes.length > 0 && !st.detached;
-    const item = (id, icon, label, what, enabled = true) => h_flex().id(id).h(26).px(10).gap(8).items_center().rounded(4).text_size(12)
-      .text_color(enabled ? c.fg : c.fg3).when(enabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))))
-      .on_mouse_down("left", stop)
-      .when(enabled, (e) => e.on_click((_e, cx) => { this.menu = false; this.commit(cx, what); }))
-      .child(ic(icon, 13, enabled ? c.fg2 : c.fg3)).child(label);
-    const anyStaged = st.files.some(isStaged);
-    const amend = (id, label, only) => h_flex().id(id).h(26).px(10).gap(8).items_center().rounded(4).text_size(12).text_color(c.fg).cursor_pointer()
-      .hover((s) => s.bg(c.w(0.06))).on_mouse_down("left", stop)
-      .on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit-amend", { only }); })
-      .child(ic("pencil", 13, c.fg2)).child(label);
-    const sep = () => div().h(1).mx(6).my(4).bg(c.lineSoft);
-    // VS Code's Commit button menu.
-    const menu = this.menu && p.menu && !off && glass(c, v_flex().mt(4).p(4), { radius: 12, shadow: false })
-      .child(item("lens-git-m-commit", "check", "Commit", "commit"))
-      .child(item("lens-git-m-push", "arrow-up", "Commit & Push", "commit-push", hasRemote))
-      .child(item("lens-git-m-sync", "refresh-cw", "Commit & Sync", "commit-sync", hasRemote && Boolean(st.upstream)))
-      .child(sep())
-      .child(h_flex().id("lens-git-m-staged").h(26).px(10).gap(8).items_center().rounded(4).text_size(12)
-        .text_color(anyStaged ? c.fg : c.fg3).when(anyStaged, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.06))))
-        .on_mouse_down("left", stop).when(anyStaged, (e) => e.on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit", { only: "staged" }); }))
-        .child(ic("check", 13, anyStaged ? c.fg2 : c.fg3)).child("Commit Staged"))
-      .child(h_flex().id("lens-git-m-all").h(26).px(10).gap(8).items_center().rounded(4).text_size(12).text_color(c.fg).cursor_pointer()
-        .hover((s) => s.bg(c.w(0.06))).on_mouse_down("left", stop).on_click((_e, cx) => { this.menu = false; this.commit(cx, "commit", { only: "all" }); })
-        .child(ic("check", 13, c.fg2)).child("Commit All"))
-      .when(Boolean(st.oid), (e) => e.child(sep())
-        .child(amend("lens-git-m-amend", "Commit (Amend)", null))
-        .when(anyStaged, (x) => x.child(amend("lens-git-m-amend-s", "Commit Staged (Amend)", "staged")))
-        .child(amend("lens-git-m-amend-a", "Commit All (Amend)", "all")));
+        .child(off ? chevron : Popover.new("lens-git-commit-pop").anchor("top_right").open(Boolean(this.menu))
+          .on_open_change((open, cx) => { this.menu = open; cx.notify(); })
+          .trigger(chevron)
+          .content(this.menu ? menuList() : div())));
     const risky = st.files.length ? riskyFiles(this.going()) : [];
     const staged = st.files.some(isStaged);
     const opName = { merge: "Merge", rebase: "Rebase", "cherry-pick": "Cherry-pick", revert: "Revert" }[S.op];
-    const opBox = S.op && v_flex().p(10).gap(8).rounded(6).border(1).border_color(A(c.warning, 0.3)).bg(A(c.warning, 0.06))
-      .child(h_flex().gap(8).items_center().child(ic("git-merge", 14, c.warning)).child(div().text_size(12).font_weight(600).text_color(c.warning).child(`${opName} in progress`)))
-      .child(div().text_size(11.5).line_height(1.45).text_color(c.fg2).child(st.files.some(isConflict)
+    const opBox = S.op && this.statusCard(c, {
+      col: c.warning, icon: "git-merge", title: `${opName} in progress`,
+      body: st.files.some(isConflict)
         ? "Fix each file under Merge Changes (keep the current or incoming version, or edit it), stage it, then Continue."
-        : "Conflicts are resolved. Continue to finish, or Abort to go back to how things were."))
-      .child(h_flex().gap(6)
-        .child(button(c, "lens-git-op-continue", "primary", [ic("check", 13), `Continue ${opName}`], (_e, cx) => act(cx, "continue"), { disabled: Boolean(busy) || st.files.some(isConflict) }))
-        .child(button(c, "lens-git-op-abort", "secondary", `Abort ${opName}`, (_e, cx) => act(cx, "abort"), { disabled: Boolean(busy) })));
-    return v_flex().px(12).pt(2).pb(10).gap(8)
+        : "Conflicts are resolved. Continue to finish, or Abort to go back to how things were.",
+      actions: [
+        button(c, "lens-git-op-continue", "primary", [ic("check", 13), `Continue ${opName}`], (_e, cx) => act(cx, "continue"), { disabled: Boolean(busy) || st.files.some(isConflict) }),
+        button(c, "lens-git-op-abort", "secondary", `Abort ${opName}`, (_e, cx) => act(cx, "abort"), { disabled: Boolean(busy) }),
+      ],
+    });
+    return v_flex().px(12).pt(2).pb(12).gap(8)
       .when(Boolean(opBox), (e) => e.child(opBox))
       .child(div().id("lens-git-msg").h(34).px(10).flex().items_center().rounded(10).bg(c.raised).cursor_text().on_mouse_down("left", stop)
         .child(Input.new(this.msg).w_full().h_full().text_size(13).text_color(c.fg)))
       .child(btn)
-      .when(Boolean(menu), (e) => e.child(menu))
-      .when(st.files.length > 0 && !risky.length, (e) => e.child(div().text_size(11).text_color(c.fg3)
+      .when(st.files.length > 0 && !risky.length, (e) => e.child(div().px(2).text_size(12).line_height(1.4).text_color(c.fg3)
         .child(staged ? "Commits only the staged changes." : "Nothing staged: Commit takes every change (like VS Code's smart commit).")))
       .when(risky.length > 0, (e) => e.child(this.notice(c, c.error, "triangle-alert", "Private files in this change",
         `${risky.slice(0, 4).join(", ")}${risky.length > 4 ? ` and ${risky.length - 4} more` : ""} look like keys, passwords or history. Add them to .gitignore (or unstage them) before committing.`)))
@@ -354,25 +349,45 @@ export class GitPanel {
       .when(Boolean(S.msg), (e) => e.child(this.message(c, cx)));
   }
 
+  /** A status card (results, warnings, a merge in progress): a raised card with a hairline, the
+   *  icon in a soft round badge of its color, the title and words beside it, actions under the
+   *  words, and an optional dismiss at the top right. 12px corners like the panel's other cards. */
+  statusCard(c, { col, icon, title, body = null, detail = null, actions = [], dismiss = null }) {
+    return v_flex().id(`lens-git-card-${icon}`).p(12).gap(10).rounded(12).bg(c.raised).border(1).border_color(c.w(0.08))
+      .child(h_flex().gap(10).items_start()
+        .child(div().size(28).flex_none().rounded_full().bg(A(col, 0.14)).flex().items_center().justify_center().child(ic(icon, 14, col)))
+        .child(v_flex().flex_1().min_w(0).pt(4).gap(4)
+          .child(div().text_size(13).font_weight(500).line_height(1.4).text_color(c.fg).child(title))
+          .when(Boolean(body), (e) => e.child(div().text_size(12).line_height(1.5).text_color(c.fg2).child(body)))
+          .when(Boolean(detail), (e) => e.child(details(c, detail, 11).mt(2))))
+        .when(Boolean(dismiss), (e) => e.child(iconButton(c, "lens-git-msg-x", "x", dismiss, { size: 24, iconSize: 12, label: "Dismiss" }))))
+      .when(actions.length > 0, (e) => e.child(h_flex().pl(38).gap(8).flex_wrap().children(actions)));
+  }
+
+  notice(c, col, icon, title, body) {
+    return this.statusCard(c, { col, icon, title, body });
+  }
+
   message(c, cx) {
     const m = sync().msg, err = m.kind === "error", info = m.kind === "info";
-    const col = err ? c.error : info ? c.fg3 : c.success;
+    const col = err ? c.error : info ? c.fg2 : c.success;
     // Try the same thing again (fetch, pull, push): the action the failure came from.
     const again = { fetch: "Fetch again", pull: "Pull again", push: "Push again" }[m.retry];
-    return h_flex().p(8).gap(8).items_start().rounded(6).border(1).border_color(A(col, 0.25)).bg(A(col, 0.06))
-      .child(div().mt(1).child(ic(err ? "circle-alert" : info ? "info" : "circle-check", 13, col)))
-      .child(v_flex().flex_1().min_w(0).gap(2)
-        .when(Boolean(m.title), (e) => e.child(div().text_size(12).font_weight(600).line_height(1.4).text_color(err ? c.error : c.fg).child(m.title)))
-        .child(div().text_size(11.5).line_height(1.45).text_color(c.fg2).child(m.text))
-        .when(Boolean(m.detail), (e) => e.child(details(c, m.detail, 10.5).mt(2))))
-      .when(m.retry === "rebase", (e) => e.child(button(c, "lens-git-rebase", "warm", "Pull with rebase", (_e, cx) => act(cx, "rebase"))))
-      .when(Boolean(again) && err, (e) => e.child(button(c, "lens-git-retry", "secondary", again, (_e, cx) => act(cx, m.retry), { disabled: Boolean(sync().busy) })))
-      .when(Boolean(m.action), (e) => e.child(button(c, "lens-git-msg-act", "secondary", m.action.label, (_e, cx) => act(cx, m.action.what, m.action.opts))))
-      // After Clone: VS Code's "Would you like to open the cloned repository?"
-      .when(Boolean(m.open), (e) => e.child(v_flex().gap(4)
-        .child(button(c, "lens-git-open", "primary", "Open", () => { run("space.new", { name: m.open.name, folder: m.open.path, ...(sync().on ? { machine: sync().on } : {}) }); sync().msg = null; }))
-        .child(button(c, "lens-git-open-tab", "ghost", "New tab", () => { run("tab.new", { folder: m.open.path }); sync().msg = null; }))))
-      .child(iconButton(c, "lens-git-msg-x", "x", (_e, cx) => { sync().msg = null; cx.notify(); }, { size: 20, iconSize: 11, label: "Dismiss" }));
+    const actions = [];
+    if (m.retry === "rebase") actions.push(button(c, "lens-git-rebase", "warm", "Pull with rebase", (_e, cx) => act(cx, "rebase")));
+    if (again && err) actions.push(button(c, "lens-git-retry", "secondary", again, (_e, cx) => act(cx, m.retry), { disabled: Boolean(sync().busy) }));
+    if (m.action) actions.push(button(c, "lens-git-msg-act", "secondary", m.action.label, (_e, cx) => act(cx, m.action.what, m.action.opts)));
+    // After Clone: VS Code's "Would you like to open the cloned repository?"
+    if (m.open) {
+      actions.push(button(c, "lens-git-open", "primary", "Open", () => { run("space.new", { name: m.open.name, folder: m.open.path, ...(sync().on ? { machine: sync().on } : {}) }); sync().msg = null; }));
+      actions.push(button(c, "lens-git-open-tab", "ghost", "New tab", () => { run("tab.new", { folder: m.open.path }); sync().msg = null; }));
+    }
+    return this.statusCard(c, {
+      col, icon: err ? "circle-alert" : info ? "info" : "circle-check",
+      // A message without its own title leads with its words.
+      title: m.title ?? m.text, body: m.title ? m.text : null, detail: m.detail, actions,
+      dismiss: (_e, cx) => { sync().msg = null; cx.notify(); },
+    });
   }
 
   // ── Sections ───────────────────────────────────────────────────────────────

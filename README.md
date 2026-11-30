@@ -48,6 +48,13 @@ herdr-app check ~/.config/herdr-app/mods/agent-lens
 herdr-app do layout.switch --name agent-lens
 ```
 
+Optional, for the clean terminal copy (**⌘⇧C**): add this section to
+`~/.config/herdr-app/keys.json` (it only applies while Agent Lens is the layout):
+
+```json
+"layout:agent-lens": { "cmd-shift-c": "agent-lens.copy-clean" }
+```
+
 Don't overwrite a `agent-lens` you already have: rename the folder and the `mod` names in the
 layout first. Back to Herdr's own look any time with **⌘⇧L** (`layout.switch --name main`).
 
@@ -77,6 +84,26 @@ herdr-app do layout.switch --name agent-lens
   above) or restart Herdr.
 
 ### What's new
+
+- **This session beside the conversation:** in Build, right of Claude Code (rich view or real
+  terminal): time working, last reply, when it started and the branch. It hides while the panel's
+  Agent tab is open (that shows the same), and folds away with its button (bring it back from the
+  mode bar).
+- **"Agent" tab:** the panel's first tab in Build is now called Agent (it was Session); same content.
+- **Copy and paste:** select any text in a reply and a small Copy · Quote bar appears (Quote puts
+  it in your message as "> …"); ⌘C copies a selection in the rich view; every message, command
+  and command output has a Copy button. In the terminal, **⌘⇧C** copies a clean version of the
+  selection: no ⏺ ⎿ marks or box edges, no extra indent, wrapped lines joined (⌘C still copies
+  exactly). Needs the key in your `keys.json` (see Install), or use "Agent Lens: Copy clean text"
+  in the command palette.
+- **Narrow windows:** the message box's toolbar shortens its pills when the conversation is narrow
+  instead of cutting them off.
+- **No more blank conversation:** switching between agents, or Agent Lens reloading, used to show
+  an empty view for a few seconds while the session log was read again; it now shows the last
+  known conversation at once and updates it. A big step in the log (a screenshot) no longer wipes
+  the earlier conversation, and image data is skipped when reading.
+- **Usage limits with your own status line:** the limits script can now run your existing status
+  line after it (see Usage limits).
 
 - **Much lighter on CPU:** nothing loops any more. Pulsing status dots, "breathing" lines and the
   spinning ring in the crew list each repainted the whole window ~30 times a second; with a big
@@ -177,7 +204,7 @@ off / automatic**.
 
 ## Usage limits (optional)
 
-The Session card shows your Claude plan's 5-hour and weekly limits. Claude Code reports them only
+The Agent card shows your Claude plan's 5-hour and weekly limits. Claude Code reports them only
 to status line scripts, so set one up once:
 
 ```sh
@@ -192,8 +219,14 @@ Then add this to `~/.claude/settings.json` (it needs `jq`):
 ```
 
 The script prints nothing (your terminal looks the same) and saves the latest figures to
-`~/.claude/usage-limits.json`. They appear after Claude's next reply, on Claude.ai plans only. If
-you already use a status line, call the script from yours and pipe it the same input.
+`~/.claude/usage-limits.json`. They appear after Claude's next reply, on Claude.ai plans only.
+
+**Already have a status line?** Keep it: put the script in front of your command, and it passes
+the same input on and shows your status line as before:
+
+```json
+"statusLine": { "type": "command", "command": "sh ~/.claude/usage-limits-statusline.sh bash ~/.claude/my-statusline.sh" }
+```
 
 ## What it can access
 

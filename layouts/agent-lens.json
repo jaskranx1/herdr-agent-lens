@@ -143,81 +143,111 @@
                   }
                 },
                 {
-                  "id": "workbench",
-                  "type": "stack",
-                  "active": "live",
+                  "id": "workbench-row",
+                  "type": "row",
+                  "divider": {
+                    "width": 1,
+                    "color": "#00000000",
+                    "hover": "input"
+                  },
                   "children": [
                     {
-                      "id": "build",
-                      "type": "block",
-                      "background": "background",
-                      "content": {
-                        "tab": "active",
-                        "pane": {
-                          "gap": 8,
-                          "radius": 12,
+                      "id": "workbench",
+                      "type": "stack",
+                      "size": {
+                        "weight": 1
+                      },
+                      "active": "live",
+                      "children": [
+                        {
+                          "id": "build",
+                          "type": "block",
                           "background": "background",
-                          "lone": false,
-                          "border": {
-                            "width": 1,
-                            "color": "border"
-                          },
-                          "focus": {
-                            "width": 1,
-                            "color": "#edb84366"
-                          },
-                          "header": {
-                            "content": {
-                              "mod": "pane"
-                            },
-                            "height": 30,
-                            "position": "top",
-                            "reveal": "always"
+                          "content": {
+                            "tab": "active",
+                            "pane": {
+                              "gap": 8,
+                              "radius": 12,
+                              "background": "background",
+                              "lone": false,
+                              "border": {
+                                "width": 1,
+                                "color": "border"
+                              },
+                              "focus": {
+                                "width": 1,
+                                "color": "#edb84366"
+                              },
+                              "header": {
+                                "content": {
+                                  "mod": "pane"
+                                },
+                                "height": 30,
+                                "position": "top",
+                                "reveal": "always"
+                              }
+                            }
+                          }
+                        },
+                        {
+                          "id": "live",
+                          "type": "block",
+                          "background": "background",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "live"
+                            }
+                          }
+                        },
+                        {
+                          "id": "understand",
+                          "type": "block",
+                          "background": "canvas",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "understand"
+                            }
+                          }
+                        },
+                        {
+                          "id": "review",
+                          "type": "block",
+                          "background": "canvas",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "review"
+                            }
+                          }
+                        },
+                        {
+                          "id": "activity",
+                          "type": "block",
+                          "background": "canvas",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "activity"
+                            }
                           }
                         }
-                      }
+                      ]
                     },
                     {
-                      "id": "live",
+                      "id": "rail",
                       "type": "block",
-                      "background": "background",
+                      "size": {
+                        "px": 288
+                      },
+                      "min": 256,
+                      "max": 360,
+                      "hidden": true,
                       "content": {
                         "mod": "agent-lens",
                         "props": {
-                          "role": "live"
-                        }
-                      }
-                    },
-                    {
-                      "id": "understand",
-                      "type": "block",
-                      "background": "canvas",
-                      "content": {
-                        "mod": "agent-lens",
-                        "props": {
-                          "role": "understand"
-                        }
-                      }
-                    },
-                    {
-                      "id": "review",
-                      "type": "block",
-                      "background": "canvas",
-                      "content": {
-                        "mod": "agent-lens",
-                        "props": {
-                          "role": "review"
-                        }
-                      }
-                    },
-                    {
-                      "id": "activity",
-                      "type": "block",
-                      "background": "canvas",
-                      "content": {
-                        "mod": "agent-lens",
-                        "props": {
-                          "role": "activity"
+                          "role": "rail"
                         }
                       }
                     }

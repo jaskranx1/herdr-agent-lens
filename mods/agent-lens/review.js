@@ -106,7 +106,6 @@ export class Review {
   }
 
   overview(c, d) {
-    const reviewed = d.files.filter((f) => reviewOf(d.root, f.path, f) === "reviewed").length;
     const split = (shared("lens.diffView") ?? "split") === "split";
     // One line of totals (five equal number tiles read as a template and said less).
     const t = d.totals;
@@ -116,10 +115,6 @@ export class Review {
       .child(div().flex_none().text_size(13).text_color(c.fg3).child(changeKinds(t)))
       .child(div().min_w(0).overflow_hidden().child(verifiedBadge(c, d.branch ? `git · ${d.branch}` : "git")))
       .child(h_flex().ml_auto().gap(16).items_center()
-        .child(v_flex().w(104)
-          .child(h_flex().justify_between().items_baseline().text_size(11).font_weight(600).text_color(c.fg3)
-            .child("Reviewed").child(div().font_family(F.mono).text_size(12).font_weight(400).text_color(c.fg).child(`${reviewed}/${d.files.length}`)))
-          .child(div().mt(6).child(meter(c, (reviewed / d.files.length) * 100, c.success))))
         .child(segmented(c, "lens-diff-view", [{ id: "split", label: "Split" }, { id: "unified", label: "Unified" }], split ? "split" : "unified", (id) => setShared("lens.diffView", id), { fill: false })));
   }
 
@@ -137,8 +132,7 @@ export class Review {
           if (open) walk(n.children, depth + 1);
           continue;
         }
-        const f = n.file, st = FILE_STATUS[f.status], rv = reviewOf(d.root, f.path, f), on = f.path === sel.path;
-        const rvTone = rv === "reviewed" ? c.success : rv === "question" ? c.cyan : rv === "attention" ? c.warning : A(c.fg3, 0.4);
+        const f = n.file, st = FILE_STATUS[f.status], on = f.path === sel.path;
         items.push(h_flex().id(`file-${f.path}`).h(28).flex_none().pl(8 + depth * 14 + 18).pr(8).gap(8).rounded(8).items_center()
           .text_size(13).cursor_pointer()
           .when(on, (e) => e.bg(c.w(0.06)).text_color(c.fg))
@@ -146,7 +140,6 @@ export class Review {
           .tooltip(f.oldPath ? `Renamed from ${f.oldPath}` : f.path)
           .on_click(() => selectFile(d.root, f.path))
           .child(div().flex_1().min_w(0).truncate().font_weight(500).when(f.status === "deleted", (e) => e.line_through().text_color(c.fg3)).child(n.name))
-          .child(ic(REVIEW[rv].icon, 13, rvTone))
           .child(div().w(12).text_center().font_family(F.mono).text_size(11).font_weight(600).text_color(toneOf(c, st.tone)).child(st.letter)));
       }
     };
@@ -163,7 +156,6 @@ export class Review {
   diffPane(c, d, f, cx) {
     const { dir, name } = splitPath(f.path);
     const st = FILE_STATUS[f.status];
-    const rv = reviewOf(d.root, f.path, f);
     const wantSplit = (shared("lens.diffView") ?? "split") === "split";
     const split = wantSplit && (f.status === "modified" || f.status === "renamed");
     const entry = diffOf(cx, f);
@@ -175,9 +167,6 @@ export class Review {
       .when(Boolean(f.oldPath), (e) => e.child(div().flex_none().text_size(11.5).text_color(c.fg3).child(`from ${splitPath(f.oldPath).name}`)))
       .child(plusMinus(c, f.add, f.del, 12))
       .child(h_flex().ml_auto().gap(8).items_center()
-        .child(button(c, "lens-rv-menu", "secondary", [ic(REVIEW[rv].icon, 13, rv === "none" ? c.fg3 : rv === "reviewed" ? c.success : rv === "question" ? c.cyan : c.warning), REVIEW[rv].label, ic("chevron-down", 12, c.fg3)],
-          () => openOverlay({ mod: "agent-lens", kind: "popup", width: 248, frame: "none", props: { role: "review", reviewMenu: true, root: d.root, path: f.path } })))
-        .child(button(c, "lens-rv-done", "primary", [ic("check", 13), rv === "reviewed" ? "Reviewed" : "Mark as reviewed"], () => setReview(d.root, f.path, "reviewed", f), { disabled: rv === "reviewed" }))
         .child(iconButton(c, "lens-explain-file", "lightbulb", () => { setMode("review"); showPanel("intel"); }, { label: "Explain this change (Review panel)" }))
         .when(f.status !== "deleted" && !d.on, (e) => e.child(iconButton(c, "lens-open-file", "external-link", () => exec("open", [`${d.root}/${f.path}`]), { label: "Open in its default app" }))));
 

@@ -2,8 +2,8 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop } from "./kit.js";
-import { MODES, mode, setMode, activeContext, isBuild, rawFor, backToRich, showPanel } from "./ctx.js";
+import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop, iconButton } from "./kit.js";
+import { MODES, mode, setMode, activeContext, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen } from "./ctx.js";
 import { syncSummary } from "./gitsync.js";
 
 export function modebar(view) {
@@ -43,6 +43,9 @@ export function modebar(view) {
       .when(Boolean(ctx.branch), (e) => e
         .child(div().h(14).w(1).bg(c.line))
         .child(branchChip(c, ctx.branch)))
+      // The agent rail folded away (rail.js): the way back, unless the panel shows the same card.
+      .when(isBuild(now) && railFolded() && !panelOpen(), (e) => e
+        .child(iconButton(c, "lens-rail-show", "panel-right", () => foldRail(false), { label: "Show the agent beside the conversation", size: 28, iconSize: 15 })))
     : h_flex().ml_auto().gap(8).items_center().text_size(12).text_color(c.fg3)
       .child(ic("square-terminal", 13, c.fg3))
       .child(ctx.pane?.program?.name ? `${ctx.pane.program.name} · no agent in this tab` : "No agent in this tab")

@@ -16,6 +16,43 @@ const LOGS = {
 const S = { address: null, kind: null, agent: null, found: null, data: null, reason: null, at: 0, loading: false };
 export const session = () => S;
 
+// Each agent's last session, kept when another is shown: switching back (or to an agent read
+// before) draws at once and refreshes underneath. Before, every switch emptied the view until its
+// log was found and read again (seconds while the Git panel or a big log loaded too).
+const MEMO = new Map(); // address -> { kind, found, data, reason }
+const remember = () => {
+  if (!S.address || !S.data) return;
+  MEMO.delete(S.address);
+  MEMO.set(S.address, { kind: S.kind, found: S.found, data: S.data, reason: S.reason });
+  if (MEMO.size > 8) MEMO.delete(MEMO.keys().next().value);
+};
+
+/** A compact copy of the shown session that survives a reload of the mod (saving any of its files
+ *  restarts every view): the newest 80 steps, at most ~500 KB. null when there's nothing to keep. */
+export function sessionSnapshot() {
+  if (!S.address || !S.data) return null;
+  const d = S.data;
+  let events = d.events.slice(-80);
+  let json = null;
+  for (;;) {
+    json = JSON.stringify({ address: S.address, kind: S.kind, found: S.found, data: { ...d, events } });
+    if (json.length < 500000 || events.length <= 10) break;
+    events = events.slice(Math.ceil(events.length / 4));
+  }
+  return json;
+}
+/** Puts a snapshot back (Live's init, after a reload), only if nothing was read meanwhile. */
+export function restoreSnapshot(json) {
+  try {
+    const x = JSON.parse(json);
+    if (!x?.address || !x.data?.events) return;
+    const m = { kind: x.kind, found: x.found, data: { ...x.data, version: `${x.data.version}:saved` }, reason: null };
+    if (!MEMO.has(x.address)) MEMO.set(x.address, m);
+    // Another view already started reading this agent: show the saved copy meanwhile.
+    if (S.address === x.address && S.kind === x.kind && !S.data) { S.found = m.found; S.data = m.data; S.reason = null; }
+  } catch {}
+}
+
 // A conversation cleared from here (/clear, /new): what came before is hidden until the agent's
 // new session log appears, so the view empties at once like the terminal does.
 const CLEARED = new Map(); // address -> { at, file }
@@ -43,7 +80,13 @@ export function refreshSession(cx, maxAge = 3000) {
   const moved = (a?.address ?? null) !== S.address || kind !== S.kind;
   if (!moved && (S.loading || Date.now() - S.at < maxAge)) return;
   // The old agent's reason ("No session log yet") must not show for the new one while it reads.
-  if (moved) { S.address = a?.address ?? null; S.kind = kind; S.found = null; S.data = null; S.reason = null; S.loading = false; }
+  if (moved) {
+    remember();
+    S.address = a?.address ?? null; S.kind = kind; S.found = null; S.data = null; S.reason = null; S.loading = false;
+    // Read before: draw what was there at once; the read below brings it up to date.
+    const m = S.address ? MEMO.get(S.address) : null;
+    if (m && m.kind === kind) { S.found = m.found; S.data = m.data; S.reason = m.reason; }
+  }
   S.agent = a;
   if (!a) { S.reason = "no-agent"; S.data = null; S.at = Date.now(); return; }
   const log = LOGS[kind];
@@ -57,6 +100,8 @@ export function refreshSession(cx, maxAge = 3000) {
       const stale = () => `${S.address}|${S.kind}` !== mine;
       const found = await log.find(a, ctx.pane?.cwd ?? ctx.cwd, ctx.on);
       if (stale()) return;
+      // Not found this time but found before for this agent: a passing miss keeps what's drawn.
+      if (!found && S.found && S.data) { S.at = Date.now(); S.loading = false; return; }
       S.found = found;
       if (!found) { S.reason = "no-transcript"; S.data = null; }
       else {
@@ -67,7 +112,9 @@ export function refreshSession(cx, maxAge = 3000) {
           if (!cl.file || found.file !== cl.file) CLEARED.delete(a.address); // the new conversation's own log
           else data = afterClear(data, cl.at);
         }
-        S.data = data; S.reason = data ? null : "unreadable";
+        // A failed read keeps what is drawn (an empty view for a passing hiccup was worse).
+        if (data || !S.data) { S.data = data; S.reason = data ? null : "unreadable"; }
+        remember();
       }
     } catch (e) {
       if (`${S.address}|${S.kind}` !== mine) return;

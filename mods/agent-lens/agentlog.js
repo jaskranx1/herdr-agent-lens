@@ -194,7 +194,15 @@ async function readLogOnce(file, on, makeParser) {
     if (st && size >= st.offset && size - st.offset <= initialBytes()) text = r.stdout.slice(nl + 1);
   } catch { return st?.data ?? null; }
   if (!Number.isFinite(size)) return null;
-  if (!st || size < st.offset || size - st.offset > initialBytes()) {
+  // Back after a big jump (more than the first-read window arrived at once, often a screenshot):
+  // keep the history parsed so far and carry on from the last window's first whole line. Starting
+  // over showed only the newest few steps, which looked like an empty conversation.
+  if (st && size >= st.offset && size - st.offset > initialBytes()) {
+    st.offset = size - initialBytes();
+    st.skipFirst = true;
+    text = null;
+  }
+  if (!st || size < st.offset) {
     const start = Math.max(0, size - initialBytes());
     st = { parser: makeParser(), offset: start, skipFirst: start > 0, data: null, version: 0 };
     CACHE.set(file, st);
@@ -247,6 +255,9 @@ class Parser {
 
   feed(line) {
     if (!line || line[0] !== "{") return;
+    // Screenshots and pasted images ride in the log as base64 (megabytes a line): drop the image
+    // data before parsing; nothing here draws it.
+    if (line.length > 100000) line = line.replace(/"data":"[A-Za-z0-9+\/=]{512,}"/g, '"data":""');
     // Big bookkeeping lines (API request blobs) are skipped without parsing.
     if (line.startsWith('{"type":"') && !META.test(line)) return;
     let d;

@@ -117,6 +117,33 @@ export const panelOpen = () => {
 };
 export const panelChild = () => find(layout(), "panel-body")?.active ?? "intel";
 
+// ── The agent rail (rail.js) ─────────────────────────────────────────────────
+
+/** Folded away with its button; shown again from the mode bar. Remembered. ("lens.rail" was the
+ *  first version, the whole Agent card; this one is only "This session", so it starts shown.) */
+export const railFolded = () => shared("lens.sessionRail") === "off";
+export const foldRail = (fold) => setShared("lens.sessionRail", fold ? "off" : "on");
+export const railShown = () => { const r = find(layout(), "rail"); return Boolean(r && !r.hidden) && isBuild(); };
+
+/** Build with an agent in the tab, not folded, and the panel closed: on its Agent tab it would be
+ *  the same tray twice, and on Files or Git the person has moved on from the session. */
+export function railWanted(ctx = activeContext()) {
+  if (!isBuild() || railFolded() || !ctx.agent) return false;
+  return !panelOpen();
+}
+
+let railAsk = null; // { want, at }: a show/hide already asked for, so redraws don't repeat it
+/** Shows or hides the rail when what it should be changes. Called with syncBuild. */
+export function syncRail() {
+  const r = find(layout(), "rail");
+  if (!r) return;
+  const want = railWanted();
+  if (want === !r.hidden) { railAsk = null; return; }
+  if (railAsk?.want === want && Date.now() - railAsk.at < 1500) return;
+  railAsk = { want, at: Date.now() };
+  run(want ? "layout.show" : "layout.hide", { id: "rail" });
+}
+
 export function showPanel(child) {
   if (child) run("layout.select", { stack: "panel-body", child });
   run("layout.show", { id: "panel" });

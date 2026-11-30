@@ -163,15 +163,15 @@ export function underlineTabs(c, id, options, value, onChange, { height = 48, ga
 }
 
 /**
- * Frosted glass for what floats over the window: menus, pickers, dropdowns. GPUI can't blur what
- * lies behind an element, so the glass is a translucent warm tint (84%: what's behind shows
- * faintly, text on it stays readable), a light hairline, a brighter line along the top edge
- * where light would catch it, and a soft shadow.
+ * The surface for what floats over the window: menus, pickers, dropdowns. Solid: GPUI can't blur
+ * what lies behind an element, and the old 84% tint only let the page show through (the person saw
+ * it as broken see-through menus, not glass). The popover tone, one step lighter than the panels,
+ * a hairline, a faint light line along the top edge and a soft shadow lift it off the page.
  */
 export function glass(c, el, { radius = 14, shadow = true } = {}) {
-  return el.relative().rounded(radius).bg(A(c.float, 0.84)).border(1).border_color(c.w(0.1))
+  return el.relative().rounded(radius).bg(c.float).border(1).border_color(c.w(0.1))
     .when(shadow, (e) => e.shadow_lg())
-    .child(div().absolute().top(0).left(radius).right(radius).h(1).bg(c.w(0.2)));
+    .child(div().absolute().top(0).left(radius).right(radius).h(1).bg(c.w(0.12)));
 }
 
 /**

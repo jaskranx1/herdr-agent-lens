@@ -1,4 +1,5 @@
-// The context panel: Session (Build), Learn (Understand), Review (Changes), Details (Activity).
+// The context panel: Agent (Build), Learn (Understand), Review (Changes), Details (Activity).
+// The Agent tab's card is also drawn beside the conversation (rail.js, `sessionPanel(c, cx, { rail: true })`).
 // Figma: shell/IntelPanel.tsx, panels/LearnPanel.tsx. Everything shown is read from the agent's
 // transcript, git, or Herdr; AI text appears only after the person asks, labelled.
 
@@ -77,7 +78,7 @@ export class Intel {
 
   // ── Session ────────────────────────────────────────────────────────────────
 
-  sessionPanel(c, cx) {
+  sessionPanel(c, cx, { rail = false, fold = null } = {}) {
     const ctx = activeContext();
     const a = ctx.agent;
     if (!a) {
@@ -103,64 +104,68 @@ export class Intel {
     const soft = A(ink, 0.62);
     // Usage limits (limits.js): Claude Code's 5-hour and weekly windows, each a figure over a thin
     // meter with its reset time. Account-wide, so they read the same for every Claude session.
-    const claude = agentKind(a) === "claude";
-    if (claude) refreshLimits(cx, machine);
-    const rep = claude ? limits(machine) : null;
-    const asOf = rep?.at ? new Date(rep.at * 1000).toTimeString().slice(0, 5) : null;
-    const limit = (id, label, w) => {
-      const x = rep === undefined ? { pct: null, sub: "Reading…", tip: "Reading the last usage report…" }
-        : rep === null ? { pct: null, sub: "Not reported yet", tip: "Claude Code reports your plan's usage after its next reply, through ~/.claude/usage-limits-statusline.sh." }
-        : windowOf(w, label.toLowerCase());
-      // Near the limit the meter turns warm: a darker shade of the theme's warning (4.4:1 on the card).
-      const tone = x.pct >= 80 ? "#b5502a" : ink;
-      return v_flex().id(id).flex_1().min_w(0)
-        .tooltip(x.tip ?? `${label}: ${x.pct}% used, as Claude Code last reported it${asOf ? ` at ${asOf}` : ""}. Updates after each reply.`)
-        .child(div().truncate().text_size(12).text_color(soft).child(label))
-        .child(div().mt(6).text_size(20).line_height(1.0).font_weight(500).text_color(ink).child(x.pct != null ? `${x.pct}%` : "—"))
-        .child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
-          .when(x.pct > 0, (e) => e.child(div().h(4).rounded_full().bg(tone).w(`${Math.min(100, x.pct)}%`))))
-        .child(div().mt(6).truncate().text_size(11.5).text_color(soft).child(x.sub));
+    // The main card: built only for the panel (the rail beside the conversation shows only
+    // "This session").
+    const hero = () => {
+      const claude = agentKind(a) === "claude";
+      if (claude) refreshLimits(cx, machine);
+      const rep = claude ? limits(machine) : null;
+      const asOf = rep?.at ? new Date(rep.at * 1000).toTimeString().slice(0, 5) : null;
+      const limit = (id, label, w) => {
+        const x = rep === undefined ? { pct: null, sub: "Reading…", tip: "Reading the last usage report…" }
+          : rep === null ? { pct: null, sub: "Not reported yet", tip: "Claude Code reports your plan's usage after its next reply, through ~/.claude/usage-limits-statusline.sh." }
+          : windowOf(w, label.toLowerCase());
+        // Near the limit the meter turns warm: a darker shade of the theme's warning (4.4:1 on the card).
+        const tone = x.pct >= 80 ? "#b5502a" : ink;
+        return v_flex().id(id).flex_1().min_w(0)
+          .tooltip(x.tip ?? `${label}: ${x.pct}% used, as Claude Code last reported it${asOf ? ` at ${asOf}` : ""}. Updates after each reply.`)
+          .child(div().truncate().text_size(12).text_color(soft).child(label))
+          .child(div().mt(6).text_size(20).line_height(1.0).font_weight(500).text_color(ink).child(x.pct != null ? `${x.pct}%` : "—"))
+          .child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
+            .when(x.pct > 0, (e) => e.child(div().h(4).rounded_full().bg(tone).w(`${Math.min(100, x.pct)}%`))))
+          .child(div().mt(6).truncate().text_size(11).text_color(soft).child(x.sub));
+      };
+      const limitsRow = claude
+        ? h_flex().mt(16).pt(12).gap(16).border_t(1).border_color(A(ink, 0.1))
+          .child(limit("lens-limit-5h", "5-hour limit", rep?.rate_limits?.five_hour))
+          .child(limit("lens-limit-7d", "Weekly limit", rep?.rate_limits?.seven_day))
+        : div().mt(16).pt(12).border_t(1).border_color(A(ink, 0.1)).text_size(12).text_color(soft).child(`${name} doesn't report usage limits`);
+      // White to warm off-white (bands behind the content: GPUI paints no gradients on elements),
+      // with the deepest shadow, so it sits highest in the panel.
+      // The frame has no padding, so the gradient fills it edge to edge; the content is padded inside.
+      // Sized so the whole Session panel fits one screen without scrolling.
+      const body = v_flex().p(16)
+        // Who: the logo and the name.
+        .child(h_flex().gap(10).items_center()
+          .child(div().size(36).flex_none().rounded_full().bg(ink).flex().items_center().justify_center().child(agentGlyph(c, a.program, 18)))
+          .child(v_flex().flex_1().min_w(0)
+            .child(div().min_w(0).truncate().text_size(16).font_weight(500).text_color(ink).child(a.program?.name ?? "Agent"))
+            .child(div().min_w(0).truncate().text_size(12).text_color(soft).child(`${vendor ? `${vendor} · ` : ""}CLI agent`))))
+        // The live figure, big.
+        .child(v_flex().mt(16)
+          // "Context ⓘ" on the left, the status pill on the right of the same line.
+          .child(h_flex().gap(4).items_center().text_size(13).text_color(soft)
+            .child("Context")
+            .when(d?.context != null && !d?.contextWindow, (e) => e.child(div().id("lens-ctx-i").tooltip(`Tokens in ${name}'s context right now. ${name} doesn't record its window size in its log, so no percentage is shown.`).child(ic("info", 12, soft))))
+            .child(div().flex_1())
+            .child(h_flex().h(24).px(8).gap(6).flex_none().items_center().rounded_full().bg(A(ink, 0.07)).border(1).border_color(A(ink, 0.08))
+              .text_size(12).font_weight(500).text_color(ink).child(dot(st.color, st.pulse, 7)).child(st.label)))
+          // The figure and its unit share a baseline: GPUI doesn't align text baselines, so both sit
+          // on the bottom edge (line height 1) and the small unit is lifted by the big figure's
+          // deeper descent (about a fifth of the size difference).
+          .child(h_flex().mt(4).gap(8).items_end()
+            .child(div().text_size(34).line_height(1.0).font_weight(500).text_color(ink).child(d?.context != null ? fmtK(d.context) : "—"))
+            .child(div().mb(2).text_size(13).line_height(1.0).text_color(soft).child(pct != null ? `${pct}% of ${fmtK(d.contextWindow)}` : d?.context != null ? "tokens" : why ? "not reported" : "reading…")))
+          .when(pct != null, (e) => e.child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
+            .child(div().h(4).rounded_full().bg(ink).w(`${Math.min(100, pct)}%`)))))
+        // How much of the plan is left: the 5-hour and weekly limits.
+        .child(limitsRow);
+      // 28px corners, set in a thin off-white bezel (a 4px translucent ring with a faint edge).
+      return div().p(4).rounded(32).bg(A(c.solid, 0.12)).border(1).border_color(A(c.solid, 0.22)).shadow_2xl()
+        .child(div().relative().rounded(28).bg("#f3f0ea")
+          .child(vGradient("#ffffff", "#e8e3d9", { steps: 28, radius: 28 }))
+          .child(body));
     };
-    const limitsRow = claude
-      ? h_flex().mt(16).pt(12).gap(16).border_t(1).border_color(A(ink, 0.1))
-        .child(limit("lens-limit-5h", "5-hour limit", rep?.rate_limits?.five_hour))
-        .child(limit("lens-limit-7d", "Weekly limit", rep?.rate_limits?.seven_day))
-      : div().mt(16).pt(12).border_t(1).border_color(A(ink, 0.1)).text_size(12).text_color(soft).child(`${name} doesn't report usage limits`);
-    // White to warm off-white (bands behind the content: GPUI paints no gradients on elements),
-    // with the deepest shadow, so it sits highest in the panel.
-    // The frame has no padding, so the gradient fills it edge to edge; the content is padded inside.
-    // Sized so the whole Session panel fits one screen without scrolling.
-    const body = v_flex().p(16)
-      // Who: the logo and the name.
-      .child(h_flex().gap(10).items_center()
-        .child(div().size(36).flex_none().rounded_full().bg(ink).flex().items_center().justify_center().child(agentGlyph(c, a.program, 18)))
-        .child(v_flex().flex_1().min_w(0)
-          .child(div().min_w(0).truncate().text_size(16).font_weight(500).text_color(ink).child(a.program?.name ?? "Agent"))
-          .child(div().min_w(0).truncate().text_size(12).text_color(soft).child(`${vendor ? `${vendor} · ` : ""}CLI agent`))))
-      // The live figure, big.
-      .child(v_flex().mt(14)
-        // "Context ⓘ" on the left, the status pill on the right of the same line.
-        .child(h_flex().gap(4).items_center().text_size(12.5).text_color(soft)
-          .child("Context")
-          .when(d?.context != null && !d?.contextWindow, (e) => e.child(div().id("lens-ctx-i").tooltip(`Tokens in ${name}'s context right now. ${name} doesn't record its window size in its log, so no percentage is shown.`).child(ic("info", 12, soft))))
-          .child(div().flex_1())
-          .child(h_flex().h(24).px(9).gap(6).flex_none().items_center().rounded_full().bg(A(ink, 0.07)).border(1).border_color(A(ink, 0.08))
-            .text_size(12).font_weight(500).text_color(ink).child(dot(st.color, st.pulse, 7)).child(st.label)))
-        // The figure and its unit share a baseline: GPUI doesn't align text baselines, so both sit
-        // on the bottom edge (line height 1) and the small unit is lifted by the big figure's
-        // deeper descent (about a fifth of the size difference).
-        .child(h_flex().mt(4).gap(8).items_end()
-          .child(div().text_size(34).line_height(1.0).font_weight(500).text_color(ink).child(d?.context != null ? fmtK(d.context) : "—"))
-          .child(div().mb(2).text_size(13).line_height(1.0).text_color(soft).child(pct != null ? `${pct}% of ${fmtK(d.contextWindow)}` : d?.context != null ? "tokens" : why ? "not reported" : "reading…")))
-        .when(pct != null, (e) => e.child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
-          .child(div().h(4).rounded_full().bg(ink).w(`${Math.min(100, pct)}%`)))))
-      // How much of the plan is left: the 5-hour and weekly limits.
-      .child(limitsRow);
-    // 28px corners, set in a thin off-white bezel (a 4px translucent ring with a faint edge).
-    const head = div().p(4).rounded(32).bg(A(c.solid, 0.12)).border(1).border_color(A(c.solid, 0.22)).shadow_2xl()
-      .child(div().relative().rounded(28).bg("#f3f0ea")
-        .child(vGradient("#ffffff", "#e8e3d9", { steps: 28, radius: 28 }))
-        .child(body));
     // The secondary card: a raised dark tray (24px corners) with the two figures in inset tiles
     // (16px: 24 less the 8px padding), a live dot while the agent works, then quiet facts.
     const tile = (label, value, unit, sub, { info = null, live = false } = {}) => v_flex().flex_1().min_w(0).p(12).rounded(16)
@@ -172,46 +177,50 @@ export class Intel {
       .child(h_flex().mt(8).gap(4).items_end()
         .child(div().flex_none().text_size(22).line_height(1.0).font_weight(500).text_color(c.fg).child(value))
         .when(Boolean(unit), (e) => e.child(div().mb(1).min_w(0).truncate().text_size(12).line_height(1.0).text_color(c.fg3).child(unit))))
-      .when(Boolean(sub), (e) => e.child(div().mt(6).truncate().text_size(11.5).text_color(c.fg3).child(sub)));
-    const fact = (icon, label, value) => h_flex().h(30).px(8).gap(10).items_center()
+      .when(Boolean(sub), (e) => e.child(div().mt(8).truncate().text_size(12).text_color(c.fg3).child(sub)));
+    const fact = (icon, label, value) => h_flex().h(32).px(8).gap(10).items_center()
       .child(ic(icon, 15, c.fg3))
       .child(div().flex_none().text_size(13).text_color(c.fg3).child(label))
       .child(h_flex().flex_1().min_w(0).justify_end().gap(6).items_center().text_size(13).text_color(c.fg2).children([].concat(value)));
     const working = a.status === "working" && since;
     // Always side by side (stacking them made the panel scroll); the figures are sized to fit a
-    // 280px panel.
-    const sessionCard = v_flex().mt(8).p(6).rounded(22).bg(c.raised).border(1).border_color(c.w(0.07))
-      .child(h_flex().gap(6)
+    // 280px panel. Tray 24px corners, 8px padding, so the tiles' 16px corners nest.
+    const sessionCard = v_flex().mt(8).p(8).rounded(24).bg(c.raised).border(1).border_color(c.w(0.07))
+      .child(h_flex().gap(8)
         .child(tile(working ? "Working for" : "Session", working ? ago(Date.now() - since) : started ? ago(Date.now() - started) : "—", null,
           working ? "this turn" : started ? `since ${started.toTimeString().slice(0, 5)}` : null, { live: Boolean(working) }))
         .child(tile("Last reply", d?.lastResponse ? fmtK(d.lastResponse.output) : "—", d?.lastResponse ? "tokens" : null,
           d?.lastResponse ? `${ago(Date.now() - new Date(d.lastResponse.at))} ago` : null, { info: d?.lastResponse ? `Tokens ${name} wrote in its last reply.` : null })))
-      .child(v_flex().pt(2)
+      .child(v_flex().pt(4)
         .child(fact("history", "Started", started ? [started.toTimeString().slice(0, 5), div().text_color(c.fg3).child(`· ${ago(Date.now() - started)} ago`)] : "Not reported"))
         .when(Boolean(ctx.branch), (e) => e.child(fact("git-branch", "Branch", div().min_w(0).truncate().font_family(F.mono).text_size(12.5).child(ctx.branch)))));
     // Where the numbers come from, quietly, beside the title (its own line made the panel taller).
     const source = d?.context != null
-      ? h_flex().id("lens-src").gap(6).items_center().text_size(11.5).text_color(c.fg3).tooltip(`Read from ${name}'s session log`)
+      ? h_flex().id("lens-src").gap(6).items_center().text_size(12).text_color(c.fg3).tooltip(`Read from ${name}'s session log`)
         .child(dot(c.success, false, 5)).child("From session log")
       : null;
     const ctxSec = v_flex().flex_none()
-      .child(sectionTitle(c, "This session", source))
+      .child(sectionTitle(c, "This session", rail ? h_flex().gap(8).items_center().child(source ?? div()).child(fold ?? div()) : source))
       .when(!d, (e) => e.child(div().mt(4).text_size(13).line_height(1.5).text_color(c.fg3).child(why ? why[1] : "Reading the session…")))
       .child(sessionCard);
+    // Beside the conversation (rail.js): only "This session".
+    if (rail) return ctxSec;
     // The task in at most three lines, and the plan around the step in progress (four steps),
     // so the panel never needs a scrollbar.
     const plan = Array.isArray(d?.plan) ? d.plan : [];
     const open = plan.findIndex((p) => p.status !== "completed");
     const now = open < 0 ? plan.length - 1 : open; // all done: the last steps
-    const from = Math.max(0, Math.min(now - 1, plan.length - 4));
-    const steps = plan.slice(from, from + 4);
+    // The rail is taller and scrolls: up to 12 steps there.
+    const win = rail ? 12 : 4;
+    const from = Math.max(0, Math.min(now - 1, plan.length - win));
+    const steps = plan.slice(from, from + win);
     // No session to read: say which kind of "nothing" it is.
     const none = S.reason === "not-reported" ? "Not shared by this agent" : S.reason === "unreadable" ? "Couldn't read the session log" : S.reason === "no-transcript" ? "Nothing yet" : null;
     const taskText = d?.title ?? (d?.lastPrompt ? d.lastPrompt : why ? none ?? "—" : "—");
     const task = v_flex().flex_none()
-      .child(sectionTitle(c, "Current task", plan.length ? div().text_size(11.5).font_family(F.mono).text_color(c.fg3).child(`${plan.filter((p) => p.status === "completed").length}/${plan.length}`) : null))
-      .child(div().mt(2).max_h(60).overflow_hidden().text_size(13).line_height(1.5).text_color(c.fg).child(taskText.length > 150 ? taskText.slice(0, 150).trimEnd() + "…" : taskText))
-      .when(steps.length > 0, (e) => e.child(v_flex().mt(8).gap(6).children(steps.map((p) => h_flex().gap(10).items_center().text_size(12.5).line_height(1.4)
+      .child(sectionTitle(c, "Current task", plan.length ? div().text_size(12).font_family(F.mono).text_color(c.fg3).child(`${plan.filter((p) => p.status === "completed").length}/${plan.length}`) : null))
+      .child(div().mt(4).max_h(60).overflow_hidden().text_size(13).line_height(1.5).text_color(c.fg).child(taskText.length > 150 ? taskText.slice(0, 150).trimEnd() + "…" : taskText))
+      .when(steps.length > 0, (e) => e.child(v_flex().mt(8).gap(8).children(steps.map((p) => h_flex().gap(10).items_center().text_size(13).line_height(1.4)
         .child(h_flex().w(14).flex_none().justify_center().child(p.status === "completed" ? ic("circle-check", 14, c.success) : p.status === "in_progress" ? spinner(c) : ic("circle", 14, A(c.fg3, 0.6))))
         .child(div().flex_1().min_w(0).truncate().text_color(p.status === "completed" ? c.fg2 : p.status === "in_progress" ? c.fg : c.fg3).child(p.status === "in_progress" ? p.activeForm ?? p.content : p.content))))));
     // As many recent steps as the space left fits (measured: this section takes what remains).
@@ -226,12 +235,12 @@ export class Intel {
       .child(sectionTitle(c, "Recent activity", button(c, "lens-all-activity", "ghost", ["View all", ic("arrow-right", 12)], () => setMode("activity"))))
       .child(v_flex().mt(4).gap(2)
         .when(!recent.length && fit > 0, (e) => e.child(div().text_size(13).text_color(c.fg3).child(why && none ? none : "Nothing yet")))
-        .children(recent.map((e) => h_flex().id(`ra-${e.id}`).h(ROW).flex_none().gap(10).items_center().px(6).rounded(8).cursor_pointer().hover((s) => s.bg(c.w(0.03)))
+        .children(recent.map((e) => h_flex().id(`ra-${e.id}`).h(ROW).flex_none().gap(10).items_center().mx(-8).px(8).rounded(8).cursor_pointer().hover((s) => s.bg(c.w(0.03)))
           .on_click(() => { setShared("lens.event", e.id); setMode("activity"); })
           .child(eventIcon(c, e, 22))
           .child(div().flex_1().min_w(0).truncate().text_size(13).text_color(c.fg2).child(e.title))
           .child(div().flex_none().font_family(F.mono).text_size(11).text_color(c.fg3).child(clock(e.time).slice(0, 5))))));
-    return v_flex().size_full().gap(18).p(14).child(div().flex_none().child(head)).child(ctxSec).child(task).child(act);
+    return v_flex().size_full().gap(16).p(16).child(div().flex_none().child(hero())).child(ctxSec).child(task).child(act);
   }
 
   // ── Learn ──────────────────────────────────────────────────────────────────

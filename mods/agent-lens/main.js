@@ -7,7 +7,7 @@ import { props, checking, shared, setShared, window, nextCommand, notify } from 
 import { C } from "./kit.js";
 import { brand, footer, panelHead } from "./chrome.js";
 import { modebar } from "./modebar.js";
-import { syncBuild, watchRaw, showPanel } from "./ctx.js";
+import { syncBuild, syncRail, watchRaw, showPanel } from "./ctx.js";
 import { Projects } from "./projects.js";
 import { Crew } from "./crew.js";
 import { Header } from "./header.js";
@@ -17,17 +17,19 @@ import { Understand } from "./understand.js";
 import { Intel } from "./intel.js";
 import { Live } from "./live.js";
 import { GitPanel } from "./gitpanel.js";
+import { Rail } from "./rail.js";
+import { copyClean, SelBar } from "./clip.js";
 import { detectLowEnd, setLite, lite, skipTick } from "./perf.js";
 
 const SIMPLE = {
   brand: (v) => brand(v),
   footer: (v) => footer(v),
   panelhead: () => panelHead(),
-  modebar: (v, cx) => { if (!checking()) syncBuild(cx); return modebar(v); },
+  modebar: (v, cx) => { if (!checking()) { syncBuild(cx); syncRail(); } return modebar(v); },
 };
 
 // Roles with their own state (init/render/close), one module each.
-const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel };
+const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar };
 
 export default class AgentLens extends View {
   init(_props, cx) {
@@ -44,9 +46,11 @@ export default class AgentLens extends View {
     if (this.role === "modebar" && !checking()) {
       // Lite mode (perf.js): look at the hardware once, and take the palette's lite commands.
       cx.spawn(async () => { await detectLowEnd(); });
-      cx.spawn(async () => {
+      cx.spawn(async (cx) => {
         for (;;) {
           const c = await nextCommand();
+          // ⌘⇧C (keys.json, layout:agent-lens) and the palette: a clean copy (clip.js).
+          if (c === "copy-clean") { copyClean(cx); continue; }
           // "Git: …" palette commands: show the Git panel and let it run the command.
           const g = /^git-([a-z-]+)$/.exec(c)?.[1];
           if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); continue; }
@@ -57,7 +61,7 @@ export default class AgentLens extends View {
         }
       });
       let tick = 0;
-      cx.timer.every(2000, (cx) => { if (window()?.visible !== false && !skipTick(++tick)) syncBuild(cx); });
+      cx.timer.every(2000, (cx) => { if (window()?.visible !== false && !skipTick(++tick)) { syncBuild(cx); syncRail(); } });
       // A terminal shown for a picker goes back to the rich view when the picker closes.
       cx.timer.every(1000, (cx) => watchRaw(cx));
     }

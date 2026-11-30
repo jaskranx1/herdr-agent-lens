@@ -43,6 +43,12 @@
       "group": "Agent Lens"
     },
     {
+      "title": "Agent Lens: Copy clean text",
+      "command": "agent-lens.copy-clean",
+      "words": "copy terminal clean selection markdown claude output ⌘⇧C",
+      "group": "Agent Lens"
+    },
+    {
       "title": "Agent Lens: Lite mode automatic",
       "command": "agent-lens.lite-auto",
       "words": "performance low end laptop smooth battery animations",
@@ -97,19 +103,19 @@
       "group": "Agent Lens"
     },
     {
-      "title": "Git: Checkout to\u2026",
+      "title": "Git: Checkout to…",
       "command": "agent-lens.git-checkout",
       "words": "switch branch checkout",
       "group": "Agent Lens"
     },
     {
-      "title": "Git: Create Branch\u2026",
+      "title": "Git: Create Branch…",
       "command": "agent-lens.git-branch",
       "words": "new branch",
       "group": "Agent Lens"
     },
     {
-      "title": "Git: Merge Branch\u2026",
+      "title": "Git: Merge Branch…",
       "command": "agent-lens.git-merge",
       "words": "merge",
       "group": "Agent Lens"
@@ -133,7 +139,7 @@
       "group": "Agent Lens"
     },
     {
-      "title": "GitHub: Checkout Pull Request\u2026",
+      "title": "GitHub: Checkout Pull Request…",
       "command": "agent-lens.git-pr-checkout",
       "words": "pull request pr checkout",
       "group": "Agent Lens"

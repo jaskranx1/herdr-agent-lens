@@ -3,7 +3,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates } from "herdr";
+import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates, notify } from "herdr";
 import { C, A, F, ic, art, kbd, dot, iconButton, segmented, underlineTabs, stop, find, mac } from "./kit.js";
 import { mode, panelChild, showPanel, hidePanel } from "./ctx.js";
 import { lite, liteSetting, setLite } from "./perf.js";
@@ -106,7 +106,14 @@ export function footer(view) {
         const tip = on
           ? `Lite mode is on${auto ? " (chosen automatically for this computer)" : ""}: no animations, and agents and git are checked half as often. Click to turn it off.`
           : `Lite mode is off${auto ? " (this computer looked fast enough)" : ""}. Turn it on if Agent Lens feels slow: no animations, and agents and git are checked half as often.`;
-        return row(c, "lens-lite", ic("feather", 16, on ? c.fg2 : c.fg3), "Lite mode", () => setLite(on ? "off" : "on"), {
+        // Say what changed: nothing on screen moves much, so without this it looked like a dead switch.
+        const flip = () => {
+          setLite(on ? "off" : "on");
+          notify(on
+            ? { title: "Lite mode off", body: "Full speed again: live spinners, and agents, git and the session log checked every second or two.", level: "info", timeout: 4000 }
+            : { title: "Lite mode on", body: "Spinners stand still and agents, git and the session log are checked about half as often, so Herdr uses less CPU. New steps show up a second or so later.", level: "info", timeout: 5000 });
+        };
+        return row(c, "lens-lite", ic("feather", 16, on ? c.fg2 : c.fg3), "Lite mode", flip, {
           collapsed,
           trailing: h_flex().gap(8).items_center()
             .when(auto, (e) => e.child(div().text_size(11).text_color(c.fg3).child("Auto")))
@@ -122,7 +129,10 @@ export function footer(view) {
       .child(iconButton(c, "lens-expand", "panel-left", () => toggleSidebar(), { label: `Expand sidebar${boundKey("layout.toggle:sidebar") ? ` · ${boundKey("layout.toggle:sidebar")}` : ""}`, size: 36, iconSize: 16 }))));
 }
 
-const TITLES = { build: "Session", understand: "Learn", review: "Review", activity: "Details" };
+// The first tab is named after what it shows in each mode. Build's shows the agent running in this
+// tab (its context, limits, task and recent steps), so it's "Agent", not "Session" (the top bar's
+// tabs are the sessions).
+const TITLES = { build: "Agent", understand: "Learn", review: "Review", activity: "Details" };
 
 /** The context panel's header: what it shows, and Files / Git (the shipped panels, commit included). */
 export function panelHead() {
@@ -131,7 +141,7 @@ export function panelHead() {
   // Underline tabs like the design's Activity · Trace · Config; the first is named after the mode.
   return h_flex().size_full().bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft).pl(20).pr(8).gap(10).items_end()
     .child(div().flex_1().min_w(0).child(underlineTabs(c, "lens-panel-tabs", [
-      { id: "intel", label: TITLES[mode()] ?? "Session" },
+      { id: "intel", label: TITLES[mode()] ?? "Agent" },
       { id: "files", label: "Files" },
       { id: "changes", label: "Git" },
     ], child, (id) => showPanel(id), { height: 48, gap: 24 })))

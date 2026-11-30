@@ -7,16 +7,17 @@
 
 import { div, svg, image } from "gpui-kit";
 import { h_flex, v_flex, InputState, Input, TextareaState, Textarea, ScrollHandle, TextView, Popover } from "gpui-base";
-import { hc, readTextFile, watchFolder, openOverlay, closeOverlay, props, shared, setShared, run, window, checking, notify, pickFiles } from "herdr";
+import { hc, readTextFile, watchFolder, openOverlay, closeOverlay, props, shared, setShared, run, window, checking, notify, pickFiles, settings } from "herdr";
 import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop, glass, problem } from "./kit.js";
 import { humanizeHc } from "./humanize.js";
 import { skipTick } from "./perf.js";
 import { mode, setMode, activeContext, level, showTerminalFor } from "./ctx.js";
-import { session, refreshSession, sessionStamp, sessionMoved, REASONS } from "./session.js";
+import { session, refreshSession, sessionStamp, sessionMoved, REASONS, sessionSnapshot, restoreSnapshot } from "./session.js";
 import { store, selectFile } from "./store.js";
 import { readScreen, agentKind, adapterOf, loadCodexModels, commandsOf, loadCustomCommands, sendText, panelOpen, CLEARS, readClipboard, placeFiles, withAttachments } from "./agents.js";
 import { dur } from "./activity.js";
 import * as ai from "./ai.js";
+import { setRichSelection, richSelection, copyText, wasCopied } from "./clip.js";
 
 export const QUICK_ACTIONS = [
   { id: "review", label: "Review latest changes", icon: "list-checks", prompt: "Review the latest changes for correctness, error handling and test gaps." },
@@ -63,6 +64,7 @@ export function lineDiff(a, b) {
 /** What hc said went wrong, in words: its JSON error's message and hint, else what it printed. */
 export class Live {
   init(_props, cx) {
+    this.tight = 0; // the composer toolbar's compactness, from the view's width (measure)
     if (props()?.actionsMenu) return;
     this.scroll = ScrollHandle.new();
     this.open = new Set();
@@ -124,6 +126,8 @@ export class Live {
     this.count = 0;
     if (checking()) return;
     this.choice = {}; // tab -> the pane the person picked to watch
+    // After a reload of the mod: the conversation as it was, drawn at once (the read below updates it).
+    try { const j = localStorage.getItem("lens.session"); if (j) restoreSnapshot(j); } catch {}
     refreshSession(cx, 0);
     this.poll(cx);
     this.tick = 0;
@@ -145,6 +149,11 @@ export class Live {
         if (st === "blocked" || (st === "working" && this.tick % 2 === 0) || this.tick % 3 === 0 || this.screen?.address !== v.address) this.poll(cx);
         // New transcript data that another view fetched: draw it.
         if (sessionStamp() !== this.drawnStamp) cx.notify();
+        // Keep a copy for the next reload, at most every 5 s and only when it changed.
+        if (sessionStamp() !== this.savedStamp && Date.now() - (this.savedAt ?? 0) > 5000) {
+          this.savedStamp = sessionStamp(); this.savedAt = Date.now();
+          try { const j = sessionSnapshot(); if (j) localStorage.setItem("lens.session", j); } catch {}
+        }
       } else if (v.address && !skipTick(this.tick) && (w?.active !== false || this.tick % 3 === 0)) this.poll(cx); // other programs: their screen is the view
     });
   }
@@ -428,6 +437,8 @@ export class Live {
     if (k === "enter" && this.hasDraft()) { this.submitInput(cx); cx.stop_propagation(); return; }
     if (KEYS[k]) { this.keys(cx, KEYS[k]); cx.stop_propagation(); return; }
     if (k === "cmd-v") { this.paste(cx, true); cx.stop_propagation(); return; }
+    // ⌘C with text selected in a reply: the view holds the keyboard, so copy it here.
+    if (k === "cmd-c") { const sel = richSelection(); if (sel) { cx.write_to_clipboard(sel.text); cx.stop_propagation(); } return; }
     const ch = e.key_char;
     const m = e.modifiers ?? {};
     if (!ch || m.control || m.platform || m.function || m.alt) return; // app shortcuts pass by
@@ -447,6 +458,14 @@ export class Live {
   focusBox(cx) {
     cx.stop_propagation();
     this.input.focus();
+  }
+
+  /** How tight the composer's toolbar is (0 roomy, 1 values only, 2 no agent pill too), from the
+   *  view's width; redraws only when that changes. */
+  measure(size, cx) {
+    const w = size.width / (settings()?.zoom || 1);
+    const t = w < 600 ? 2 : w < 820 ? 1 : 0;
+    if (t !== this.tight) { this.tight = t; cx.notify(); }
   }
 
   /** The keyboard goes to the agent when the view or its empty parts are clicked. */
@@ -555,7 +574,8 @@ export class Live {
     const fill = shared("lens.composerFill");
     // Applied after this render: changing the text fires its change handler, which redraws.
     // Only a fill picked just now: after a reload an old one must not replace the draft.
-    if (fill && fill.at !== this.filledAt && Date.now() - fill.at < 10000) { this.filledAt = fill.at; cx.timer.after(16, () => { try { const to = this.view().address; if (to) this.switchDraft(to); this.input.set_value(fill.text); this.keepDraft(fill.text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); } catch {} }); }
+    // A quote (the selection bar's Quote) goes in front of the draft, with the cursor after it.
+    if (fill && fill.at !== this.filledAt && Date.now() - fill.at < 10000) { this.filledAt = fill.at; cx.timer.after(16, () => { try { const to = this.view().address; if (to) this.switchDraft(to); const text = fill.prepend ? fill.text + this.input.value() : fill.text; this.input.set_value(text); this.keepDraft(text); this.input.set_selected_range({ start: fill.text.length, end: fill.text.length }); this.input.focus(); } catch {} }); }
     const v = this.view();
     const ctx = v.ctx;
     // Typing goes to the composer: the raw terminal isn't shown in this layout.
@@ -599,7 +619,7 @@ export class Live {
       this.count = items.length;
       if (this.atEnd) this.scroll.scroll_to_item(items.length - 1);
     }
-    return this.keyRoot(v_flex().id("root").size_full().bg(c.term))
+    return this.keyRoot(v_flex().id("root").size_full().bg(c.term).on_size_change((size, cx) => this.measure(size, cx)))
       .child(v_flex().id("lens-live-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
         .on_scroll_wheel((_e, cx) => {
           const o = this.scroll.offset(), v = this.scroll.viewport_size(), s = this.scroll.content_size();
@@ -756,11 +776,40 @@ export class Live {
     return div().w(28).flex_none().pt(4).child(agentGlyph(c, a?.program, 16, color ?? c.fg3));
   }
 
-  /** "Name · 14:34" over a message, as in the design's conversation. */
-  byline(c, who, time) {
-    return h_flex().gap(6).mb(6).items_center().text_size(11.5).text_color(c.fg3)
+  /** "Name · 14:34" over a message, as in the design's conversation, with a quiet Copy after it
+   *  (a check for a moment once copied). */
+  byline(c, who, time, copy = null) {
+    return h_flex().h(20).gap(6).mb(6).items_center().text_size(12).text_color(c.fg3)
       .child(div().child(who))
-      .when(Boolean(time), (x) => x.child(div().child("·")).child(div().font_family(F.mono).child(clock(time))));
+      .when(Boolean(time), (x) => x.child(div().child("·")).child(div().font_family(F.mono).child(clock(time))))
+      .when(Boolean(copy?.text), (x) => x.child(this.copyButton(c, copy.id, copy.text, copy.label)));
+  }
+
+  /** A 20px copy icon; `cx.stop_propagation` so a clickable row under it doesn't toggle too. */
+  copyButton(c, id, text, label) {
+    const done = wasCopied(id);
+    return iconButton(c, id, done ? "check" : "copy", (_e, cx) => { cx.stop_propagation(); copyText(cx, id, text); }, { label: done ? "Copied" : label, size: 20, iconSize: 12 }).rounded(6);
+  }
+
+  /** A settled selection in a reply: remembered for ⌘C, and the Copy · Quote bar beside it. */
+  selected(s, id, cx) {
+    if (!s) {
+      if (this.selFrom === id) { setRichSelection(null); this.closeSelBar(); }
+      return;
+    }
+    setRichSelection({ text: s.text, id });
+    this.selFrom = id;
+    this.closeSelBar();
+    // A mouse selection (select-all has no position): the bar under where it ended.
+    if (s.position && s.text.trim().length > 1) {
+      this.selBar = openOverlay({ mod: "agent-lens", kind: "popup", frame: "none", width: 184, height: 36,
+        at: { x: Math.max(8, s.position.x - 92), y: s.position.y + 12 }, props: { role: "selbar", selbar: { text: s.text } } });
+    }
+  }
+  closeSelBar() {
+    if (!this.selBar) return;
+    try { closeOverlay(this.selBar); } catch {}
+    this.selBar = null;
   }
 
   /** "@path" mentions at the front of a message (how attachments are sent) and the text after. */
@@ -806,7 +855,7 @@ export class Live {
         .child(div().min_w(0).truncate().text_size(12.5).text_color(A(ink, 0.82)).child(name));
     };
     return v_flex().w_full().items_end().pl(96)
-      .child(this.byline(c, "You", e.time))
+      .child(this.byline(c, "You", e.time, e.time ? { id: `cpm-${e.id}`, text: text || e.body, label: "Copy your message" } : null))
       .child(v_flex().max_w(620).px(16).py(12).gap(10).rounded(18).rounded_br(6).bg(c.solid)
         .when(files.length > 0, (x) => x.child(h_flex().flex_wrap().gap(6).children(files.map(chip))))
         .when(Boolean(shown), (x) => x.child(div().text_size(14.5).line_height(1.55).text_color(ink).child(shown))));
@@ -861,12 +910,15 @@ export class Live {
     const body = e.body ?? "";
     const short = body.length <= 160 && !/[\n`*#|>\[]/.test(body);
     const bubble = div().px(16).py(12).rounded(18).rounded_tl(6).bg(c.raised).text_size(14).line_height(1.6).text_color(c.fg);
+    // Every reply is selectable text (⌘C, or the Copy · Quote bar). A short one keeps hugging its
+    // text: GPUI can't measure it, so its width is estimated (Geist 14px, about 6.6px a character; 6.9 leaves room).
+    const text = TextView.markdown(`lens-live-${e.id}`, body.length > 8000 ? body.slice(0, 8000) + "\n\n…" : body).selectable(true)
+      .on_selection_change((s, cx) => this.selected(s, e.id, cx));
     return h_flex().w_full().items_start().gap(10).pr(48)
       .child(div().pt(24).flex_none().child(agentTile(c, a?.program, 28)))
       .child(v_flex().flex_1().min_w(0).when(short, (x) => x.items_start())
-        .child(this.byline(c, a?.program?.name ?? "Agent", e.time))
-        .child(short ? bubble.max_w(780).child(body)
-          : bubble.max_w(780).child(TextView.markdown(`lens-live-${e.id}`, body.length > 8000 ? body.slice(0, 8000) + "\n\n…" : body).selectable(true))));
+        .child(this.byline(c, a?.program?.name ?? "Agent", e.time, { id: `cpa-${e.id}`, text: body, label: "Copy the reply (Markdown)" }))
+        .child(short ? bubble.w(Math.min(780, Math.ceil(body.length * 6.9) + 36)).max_w_full().child(text) : bubble.max_w(780).child(text)));
   }
 
   note(c, e) {
@@ -997,7 +1049,17 @@ export class Live {
         .child(div().ml(8).min_w(0).truncate().text_color(c.fg).tooltip(e.title ?? "").child(first.length > 140 ? first.slice(0, 140) + "…" : first))
         .child(div().ml(12).flex_none().font_family(F.sans).text_size(13).font_weight(500).text_color(tone).child(summary))
         .when(e.duration != null, (x) => x.child(div().ml(8).flex_none().text_size(11.5).text_color(c.fg3).child(dur(e.duration))))
-        .child(div().ml_auto().flex_none().child(ic(open ? "chevron-down" : "chevron-right", 13, c.fg3))))
+        .child(h_flex().ml_auto().flex_none().gap(4).items_center()
+          .when(Boolean(e.cmd), (y) => y.child(this.copyButton(c, `cpc-${e.id}`, e.cmd, "Copy the command")))
+          .child(ic(open ? "chevron-down" : "chevron-right", 13, c.fg3))))
+      .when(open && Boolean(e.output), (x) => x.child(h_flex().ml(28).mt(4).pl(14).h(24).gap(6).items_center().font_family(F.sans).text_size(12).text_color(c.fg3)
+        .child(div().child("Output"))
+        .child(div().font_family(F.mono).child(`${e.output.split("\n").length} lines`))
+        .child(div().flex_1())
+        .child(h_flex().id(`cpo-${e.id}`).h(24).px(8).gap(6).items_center().rounded(6).cursor_pointer().font_weight(500)
+          .hover((s) => s.bg(c.w(0.05)).text_color(c.fg2)).tooltip("Copy the whole output")
+          .on_mouse_down("left", stop).on_click((_e, cx) => { cx.stop_propagation(); copyText(cx, `cpo-${e.id}`, e.output); })
+          .child(ic(wasCopied(`cpo-${e.id}`) ? "check" : "copy", 12)).child(wasCopied(`cpo-${e.id}`) ? "Copied" : "Copy output"))))
       .when(open, (x) => x.child(v_flex().id(`out-${e.id}`).ml(28).mt(4).pl(14).border_l(1).border_color(c.line).max_h(360).overflow_y_scrollbar()
         .when(Boolean(e.title) && e.title !== first, (y) => y.child(div().font_family(F.sans).text_size(12).text_color(c.fg3).child(e.title)))
         .children((e.output ?? (e.status === "running" ? "…" : "(no output)")).split("\n").map((l) => div().whitespace_nowrap().text_color(c.fg2).child(l || " ")))));
@@ -1103,12 +1165,13 @@ export class Live {
         // One toolbar: attach, who gets it and how, quick actions; the main action at the far right.
         .child(h_flex().h(54).pl(10).pr(9).gap(6).items_center()
           .child(iconButton(c, "lens-attach", "plus", (_e, cx) => this.pickAttachments(cx), { label: "Attach files or images (or drop them here, or paste with ⌘V)", size: 34, iconSize: 17 }).rounded_full())
-          .child(pill("lens-agent-chip").tooltip(`Messages go to this ${name} session`).on_mouse_down("left", stop)
-            .child(agentGlyph(c, a.program, 15)).child(a.program?.name ?? "Agent"))
+          // Narrow (the agent rail or the panel beside it): the agent pill is its logo, then gone.
+          .when(this.tight < 2, (x) => x.child(pill("lens-agent-chip").when(this.tight === 1, (p) => p.w(34).px(0).justify_center()).tooltip(`Messages go to this ${name} session`).on_mouse_down("left", stop)
+            .child(agentGlyph(c, a.program, 15)).when(!this.tight, (p) => p.child(a.program?.name ?? "Agent"))))
           .child(div().min_w(0).overflow_hidden().on_mouse_down("left", stop).child(this.settings(c, v, d, scr) ?? div()))
           .child(iconButton(c, "lens-actions", "list-checks", () => this.actions(), { label: "Quick actions: ready-made prompts", size: 34, iconSize: 16 }).rounded_full())
           .child(div().flex_1())
-          .when(keyMode, (x) => x.child(div().flex_none().mr(4).text_size(12).text_color(c.working)
+          .when(keyMode && !this.tight, (x) => x.child(div().flex_none().mr(4).text_size(12).text_color(c.working)
             .tooltip(`↑ ↓ ← → Enter Esc Tab and a menu's numbers go to ${name}; typing starts a message`).child("Keys → agent")))
           .child(main)));
   }
@@ -1153,7 +1216,7 @@ export class Live {
       .when(!disabled, (x) => x.cursor_pointer().hover((s) => s.bg(c.w(0.05))).active((s) => s.bg(c.w(0.08))))
       .when(Boolean(disabled), (x) => x.opacity(0.55).tooltip(disabled))
       .when(!disabled, (x) => x.tooltip(`${title}: change it in ${v.agent?.program?.name ?? "the agent"}`))
-      .child(div().text_color(c.fg3).child(title))
+      .when(!this.tight, (x) => x.child(div().text_color(c.fg3).child(title)))
       .child(busy ? spinner(c, c.secondary) : div().max_w(150).truncate().font_weight(500).text_color(open ? c.fg : c.fg2).child(value?.label ?? "—"))
       .child(ic("chevron-down", 11, c.fg3));
     if (disabled || !items.length) return trigger;
