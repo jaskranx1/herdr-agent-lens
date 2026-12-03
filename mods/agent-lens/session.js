@@ -13,29 +13,35 @@ const LOGS = {
   codex: { find: findCodexLog, read: readCodexLog },
 };
 
-const S = { address: null, kind: null, agent: null, found: null, data: null, reason: null, at: 0, loading: false };
+const S = { address: null, who: null, kind: null, agent: null, found: null, data: null, reason: null, at: 0, loading: false, sure: false };
 export const session = () => S;
+
+// Which agent a session belongs to. A terminal address alone ("t1q") is not enough: Herdr hands
+// the same short address to a new terminal after a restart, and an agent can be quit and another
+// started in the same terminal in another folder. Keyed by address alone, a new agent in one
+// project showed the conversation of an old one from another project.
+const whoOf = (a, ctx) => (a ? JSON.stringify([ctx.on ?? null, a.address, a.pane ?? null, ctx.pane?.cwd ?? ctx.cwd ?? null]) : null);
 
 // Each agent's last session, kept when another is shown: switching back (or to an agent read
 // before) draws at once and refreshes underneath. Before, every switch emptied the view until its
 // log was found and read again (seconds while the Git panel or a big log loaded too).
-const MEMO = new Map(); // address -> { kind, found, data, reason }
+const MEMO = new Map(); // who -> { kind, found, data, reason }
 const remember = () => {
-  if (!S.address || !S.data) return;
-  MEMO.delete(S.address);
-  MEMO.set(S.address, { kind: S.kind, found: S.found, data: S.data, reason: S.reason });
+  if (!S.who || !S.data) return;
+  MEMO.delete(S.who);
+  MEMO.set(S.who, { kind: S.kind, found: S.found, data: S.data, reason: S.reason });
   if (MEMO.size > 8) MEMO.delete(MEMO.keys().next().value);
 };
 
 /** A compact copy of the shown session that survives a reload of the mod (saving any of its files
  *  restarts every view): the newest 80 steps, at most ~500 KB. null when there's nothing to keep. */
 export function sessionSnapshot() {
-  if (!S.address || !S.data) return null;
+  if (!S.who || !S.data) return null;
   const d = S.data;
   let events = d.events.slice(-80);
   let json = null;
   for (;;) {
-    json = JSON.stringify({ address: S.address, kind: S.kind, found: S.found, data: { ...d, events } });
+    json = JSON.stringify({ who: S.who, address: S.address, kind: S.kind, found: S.found, data: { ...d, events } });
     if (json.length < 500000 || events.length <= 10) break;
     events = events.slice(Math.ceil(events.length / 4));
   }
@@ -45,11 +51,12 @@ export function sessionSnapshot() {
 export function restoreSnapshot(json) {
   try {
     const x = JSON.parse(json);
-    if (!x?.address || !x.data?.events) return;
+    // Snapshots from before `who` existed can't say which agent they belong to: dropped.
+    if (!x?.who || !x.data?.events) return;
     const m = { kind: x.kind, found: x.found, data: { ...x.data, version: `${x.data.version}:saved` }, reason: null };
-    if (!MEMO.has(x.address)) MEMO.set(x.address, m);
+    if (!MEMO.has(x.who)) MEMO.set(x.who, m);
     // Another view already started reading this agent: show the saved copy meanwhile.
-    if (S.address === x.address && S.kind === x.kind && !S.data) { S.found = m.found; S.data = m.data; S.reason = null; }
+    if (S.who === x.who && S.kind === x.kind && !S.data) { S.found = m.found; S.data = m.data; S.reason = null; }
   } catch {}
 }
 
@@ -70,21 +77,24 @@ const afterClear = (data, at) => ({
   lastPrompt: null, context: null, lastResponse: null, version: `${data.version}:cleared`,
 });
 /** Changes whenever what a view would draw from the session changes. */
-export const sessionStamp = () => `${S.address}|${S.kind}|${S.reason}|${S.data?.file ?? ""}|${S.data?.version ?? ""}`;
+export const sessionStamp = () => `${S.who}|${S.kind}|${S.reason}|${S.data?.file ?? ""}|${S.data?.version ?? ""}`;
 
 export function refreshSession(cx, maxAge = 3000) {
   const ctx = activeContext();
   const a = ctx.agent;
   // A new terminal, or another agent started in the same one (Codex quit, Claude Code started).
   const kind = agentKind(a);
-  const moved = (a?.address ?? null) !== S.address || kind !== S.kind;
+  const who = whoOf(a, ctx);
+  const moved = who !== S.who || kind !== S.kind;
   if (!moved && (S.loading || Date.now() - S.at < maxAge)) return;
   // The old agent's reason ("No session log yet") must not show for the new one while it reads.
   if (moved) {
     remember();
-    S.address = a?.address ?? null; S.kind = kind; S.found = null; S.data = null; S.reason = null; S.loading = false;
+    S.address = a?.address ?? null; S.who = who; S.kind = kind; S.found = null; S.data = null; S.reason = null; S.loading = false;
+    // Not yet found for this agent by a look of its own: a remembered copy is only a guess.
+    S.sure = false;
     // Read before: draw what was there at once; the read below brings it up to date.
-    const m = S.address ? MEMO.get(S.address) : null;
+    const m = who ? MEMO.get(who) : null;
     if (m && m.kind === kind) { S.found = m.found; S.data = m.data; S.reason = m.reason; }
   }
   S.agent = a;
@@ -93,16 +103,21 @@ export function refreshSession(cx, maxAge = 3000) {
   if (!log) { S.reason = "not-reported"; S.data = null; S.at = Date.now(); return; }
   S.loading = true;
   const before = sessionStamp();
-  const mine = `${S.address}|${S.kind}`;
+  const mine = `${S.who}|${S.kind}`;
   cx.spawn(async (cx) => {
     try {
       // The agent may change while this reads: then its own read takes over and this one stops.
-      const stale = () => `${S.address}|${S.kind}` !== mine;
+      const stale = () => `${S.who}|${S.kind}` !== mine;
       const found = await log.find(a, ctx.pane?.cwd ?? ctx.cwd, ctx.on);
       if (stale()) return;
-      // Not found this time but found before for this agent: a passing miss keeps what's drawn.
-      if (!found && S.found && S.data) { S.at = Date.now(); S.loading = false; return; }
+      // Not found this time but found before by this agent's own look: a passing miss keeps what's
+      // drawn. A remembered or saved copy that was never confirmed is dropped instead: it may be
+      // another conversation (a new agent that hasn't written its log yet).
+      if (!found && S.sure && S.found && S.data) { S.at = Date.now(); S.loading = false; return; }
+      // Found a different log than the remembered copy's: start from the new one, not the old events.
+      if (found && S.found?.file && found.file !== S.found.file) S.data = null;
       S.found = found;
+      if (found) S.sure = true;
       if (!found) { S.reason = "no-transcript"; S.data = null; }
       else {
         let data = await log.read(found.file, ctx.on);
@@ -117,7 +132,7 @@ export function refreshSession(cx, maxAge = 3000) {
         remember();
       }
     } catch (e) {
-      if (`${S.address}|${S.kind}` !== mine) return;
+      if (`${S.who}|${S.kind}` !== mine) return;
       S.reason = "unreadable";
     }
     S.at = Date.now();

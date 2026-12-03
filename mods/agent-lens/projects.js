@@ -6,7 +6,7 @@
 
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { spaces, machines, panes, agents, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { spaces, machines, panes, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { C, A, F, dot } from "./kit.js";
 import { skipTick } from "./perf.js";
 import { READ } from "./git.js";
@@ -472,7 +472,7 @@ export class Projects {
   row({ w, i, g, tree }, t) {
     const c = C();
     const on = w.active;
-    const live = (this.live ?? {})[w.id] ?? { active: 0, status: null };
+    const live = { active: (this.live ?? {})[w.id] ?? 0, status: w.status && w.status !== "idle" ? w.status : null };
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
     const colors = shared("space.colors") ?? {};
     const color = colors[w.id] ?? "ansi6";
@@ -563,13 +563,15 @@ export class Projects {
       changed = true;
     }
     if (changed) setShared("space.colors", kept);
-    // Live agents per space: "N active" and the most urgent state's dot (Figma Projects group).
-    const RANK = { blocked: 3, working: 2, done: 1 };
+    // Live agents per space: "N active" (Figma Projects group). Counted from panes, placed by their
+    // tab in spaces() (the same ids as the rows), and the dot is Herdr's own status for the space
+    // (w.status). Rebuilt from agents() by `a.space`, a row could show another project's state.
     this.live = {};
-    for (const a of agents()) {
-      const l = (this.live[a.space] ??= { active: 0, status: null });
-      if (a.status !== "idle") l.active++;
-      if ((RANK[a.status] ?? 0) > (RANK[l.status] ?? 0)) l.status = a.status;
+    const spaceOfTab = {};
+    for (const s of sp) for (const tab of s.tabs ?? []) spaceOfTab[tab.id] = s.id;
+    for (const p of panes()) {
+      const id = spaceOfTab[p.tab];
+      if (id && p.terminal && p.status && p.status !== "idle") this.live[id] = (this.live[id] ?? 0) + 1;
     }
     const list = this.grouped(t, collapsed);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.

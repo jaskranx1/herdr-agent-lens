@@ -120,7 +120,7 @@ export class Intel {
         return v_flex().id(id).flex_1().min_w(0)
           .tooltip(x.tip ?? `${label}: ${x.pct}% used, as Claude Code last reported it${asOf ? ` at ${asOf}` : ""}. Updates after each reply.`)
           .child(div().truncate().text_size(12).text_color(soft).child(label))
-          .child(div().mt(6).text_size(20).line_height(1.0).font_weight(500).text_color(ink).child(x.pct != null ? `${x.pct}%` : "—"))
+          .child(div().mt(6).text_size(20).line_height(1.0).font_weight(500).text_color(ink).child(`${x.pct ?? 0}%`))
           .child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
             .when(x.pct > 0, (e) => e.child(div().h(4).rounded_full().bg(tone).w(`${Math.min(100, x.pct)}%`))))
           .child(div().mt(6).truncate().text_size(11).text_color(soft).child(x.sub));
@@ -154,7 +154,7 @@ export class Intel {
           // on the bottom edge (line height 1) and the small unit is lifted by the big figure's
           // deeper descent (about a fifth of the size difference).
           .child(h_flex().mt(4).gap(8).items_end()
-            .child(div().text_size(34).line_height(1.0).font_weight(500).text_color(ink).child(d?.context != null ? fmtK(d.context) : "—"))
+            .child(div().text_size(34).line_height(1.0).font_weight(500).text_color(ink).child(fmtK(d?.context ?? 0)))
             .child(div().mb(2).text_size(13).line_height(1.0).text_color(soft).child(pct != null ? `${pct}% of ${fmtK(d.contextWindow)}` : d?.context != null ? "tokens" : why ? "not reported" : "reading…")))
           .when(pct != null, (e) => e.child(div().mt(8).h(4).w_full().rounded_full().bg(A(ink, 0.1))
             .child(div().h(4).rounded_full().bg(ink).w(`${Math.min(100, pct)}%`)))))
@@ -187,9 +187,9 @@ export class Intel {
     // 280px panel. Tray 24px corners, 8px padding, so the tiles' 16px corners nest.
     const sessionCard = v_flex().mt(8).p(8).rounded(24).bg(c.raised).border(1).border_color(c.w(0.07))
       .child(h_flex().gap(8)
-        .child(tile(working ? "Working for" : "Session", working ? ago(Date.now() - since) : started ? ago(Date.now() - started) : "—", null,
+        .child(tile(working ? "Working for" : "Session", working ? ago(Date.now() - since) : started ? ago(Date.now() - started) : "0s", null,
           working ? "this turn" : started ? `since ${started.toTimeString().slice(0, 5)}` : null, { live: Boolean(working) }))
-        .child(tile("Last reply", d?.lastResponse ? fmtK(d.lastResponse.output) : "—", d?.lastResponse ? "tokens" : null,
+        .child(tile("Last reply", fmtK(d?.lastResponse?.output ?? 0), "tokens",
           d?.lastResponse ? `${ago(Date.now() - new Date(d.lastResponse.at))} ago` : null, { info: d?.lastResponse ? `Tokens ${name} wrote in its last reply.` : null })))
       .child(v_flex().pt(4)
         .child(fact("history", "Started", started ? [started.toTimeString().slice(0, 5), div().text_color(c.fg3).child(`· ${ago(Date.now() - started)} ago`)] : "Not reported"))
