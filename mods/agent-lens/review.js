@@ -11,7 +11,7 @@ import { age } from "./perf.js";
 import { splitRows, hash, MAX_UNTRACKED } from "./git.js";
 import { mode, setMode, showPanel, level } from "./ctx.js";
 import * as ai from "./ai.js";
-import { Conflicts } from "./conflicts.js";
+import { Conflicts, openLocal } from "./conflicts.js";
 import { knownLeft } from "./merge.js";
 
 const ROWS_SHOWN = 200; // a page of diff lines; more on request (a whole big diff is too slow to draw at once)
@@ -196,7 +196,7 @@ export class Review {
       .child(plusMinus(c, f.add, f.del, 12))
       .child(h_flex().ml_auto().gap(8).items_center()
         .child(iconButton(c, "lens-explain-file", "lightbulb", () => { setMode("review"); showPanel("intel"); }, { label: "Explain this change (Review panel)" }))
-        .when(f.status !== "deleted" && !d.on, (e) => e.child(iconButton(c, "lens-open-file", "external-link", () => exec("open", [`${d.root}/${f.path}`]), { label: "Open in its default app" }))));
+        .when(f.status !== "deleted" && !d.on, (e) => e.child(iconButton(c, "lens-open-file", "external-link", () => openLocal(`${d.root}/${f.path}`), { label: "Open in its default app" }))));
 
     let body;
     if (f.folder) body = div().p(20).text_size(13).line_height(1.5).text_color(c.fg3).child("A new folder that is its own git repository, so its files aren't listed here. Open it as a project to review them.");

@@ -6,16 +6,22 @@
 //   each conflict: a card with Current (teal) and Incoming (blue) side by side, one click to
 //   accept current, incoming, both (either order) or the base, and a hint when one is obvious.
 // Unchanged text between conflicts folds to three lines each side.
+//
+// On a wide panel the default is the three-pane view, as in JetBrains' merge window: current on
+// the left, the result in the middle, incoming on the right, one scroll so the three stay lined
+// up. » / « put a side into the result, × ignores it, the pencil types the result by hand, and
+// nothing is written until Apply (which also marks the file resolved once nothing is left).
 
 import { div } from "gpui-kit";
-import { h_flex, v_flex, ScrollHandle, Popover } from "gpui-base";
-import { exec, settings } from "herdr";
+import { h_flex, v_flex, ScrollHandle, Popover, TextareaState, Textarea } from "gpui-base";
+import { exec, settings, window } from "herdr";
 import { C, A, F, ic, badge, button, iconButton, highlight, splitPath, skeleton, stop, glass, spinner } from "./kit.js";
 import { humanizeGit } from "./humanize.js";
 import { refresh, selectFile } from "./store.js";
 import {
   conflictFile, forgetFile, simpleChoice, applyPicks, undoLast, undoCount, clearUndo,
   markResolved, keepSide, keepFile, deleteFile, finishOp, conflictKind,
+  draftStep, draftLines, draftFromPick, linesFromText,
 } from "./merge.js";
 
 const OPS = {
@@ -27,7 +33,12 @@ const OPS = {
 const CONTEXT = 3; // unchanged lines kept on each side of a conflict
 const LANE_MAX = 400; // lines drawn per side before "Show all"
 const CARDS = 30; // conflict cards drawn at first (each is many elements; ↑ ↓ and "Show more" widen it)
+const THREE_MIN = 900; // narrower than this, three panes of code don't fit: cards instead
+const GUTTER = 30; // the » × column between two panes
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+const bareLine = (l) => (l.endsWith("\r") ? l.slice(0, -1) : l);
+// Opens a file in its default app: `open` on macOS, `xdg-open` on Linux.
+export const openLocal = (path) => exec(window()?.platform === "macos" ? "open" : "xdg-open", [path], { timeout: 10000 }).catch(() => {});
 
 export class Conflicts {
   constructor() {
@@ -44,6 +55,40 @@ export class Conflicts {
     this.msg = null; // { ok, title, body, detail }: the last result
     this.menu = false;
     this.abortAsk = 0; // when Abort was pressed once (a second press within 4 s aborts)
+    let view = "three";
+    try { view = localStorage.getItem("mergeView") || "three"; } catch {}
+    this.view = view; // "three" (current | result | incoming) or "cards"
+    this.drafts = new Map(); // `${root}/${path}` -> { text, map: conflict id -> draft (merge.js) }
+    this.editing = null; // `${root}/${path}#${id}`: the conflict whose result is being typed
+    this.editor = null; // its TextareaState, made on first use
+  }
+
+  /** The view a file is drawn in now: three panes only when they fit. */
+  threeWay() { return this.view !== "cards" && this.width >= THREE_MIN; }
+
+  setView(cx, view) {
+    this.view = view;
+    try { localStorage.setItem("mergeView", view); } catch {}
+    cx.notify();
+  }
+
+  /** This file's choices in the three-pane result. Made against the text read: when the file
+   *  changes on disk (an editor, the agent), the conflicts may have moved, so they're dropped. */
+  draftsFor(d, f, entry) {
+    const key = `${d.root}/${f.path}`;
+    let dr = this.drafts.get(key);
+    if (dr && dr.text !== entry.text) {
+      if (dr.map.size) this.msg = { title: "The file changed on disk", body: "Your choices in the result were cleared, since its conflicts may have moved. Choose again.", at: Date.now() };
+      this.drafts.delete(key);
+      if (this.editing?.startsWith(`${key}#`)) this.editing = null;
+      dr = null;
+    }
+    if (!dr) {
+      dr = { text: entry.text, map: new Map() };
+      this.drafts.set(key, dr);
+      if (this.drafts.size > 8) this.drafts.delete(this.drafts.keys().next().value);
+    }
+    return dr.map;
   }
 
   colors(c) {
@@ -162,8 +207,11 @@ export class Conflicts {
         .child(div().flex_none().font_weight(500).text_color(c.fg).child(name)));
     const frame = (header, body) => v_flex().id(`lens-conflict-${f.path}`).flex_1().min_w(0).h_full()
       .on_size_change((size, cx) => {
+        // Redrawn only when a width that changes the layout is crossed (cards side by side at 720,
+        // three panes at 900, full button words at 1100).
         const w = size.width / (settings()?.zoom || 1);
-        if ((w >= 720) !== (this.width >= 720)) { this.width = w; cx.notify(); } else this.width = w;
+        const bucket = (x) => (x >= 720) + (x >= THREE_MIN) + (x >= 1100);
+        if (bucket(w) !== bucket(this.width)) { this.width = w; cx.notify(); } else this.width = w;
       })
       .child(header).child(body);
     const headRow = (...right) => h_flex().h(52).flex_none().px(20).gap(12).items_center().border_b(1).border_color(c.lineSoft).bg(c.bg)
@@ -204,6 +252,8 @@ export class Conflicts {
       return err ? { title: "Not changed", body: err } : null;
     }, d);
     const pickAll = (pick) => new Map(conflicts.map((k) => [k.id, pick]));
+    const three = this.threeWay();
+    const drafts = three ? this.draftsFor(d, f, entry) : null;
 
     // Every conflict resolved, file not marked yet: the last step, said plainly.
     if (!left) {
@@ -216,7 +266,7 @@ export class Conflicts {
           "Check the result in your editor if you like, then mark it as resolved: git stages it and it leaves the list.")));
     }
 
-    const at = Math.min(this.focus.get(f.path) ?? 0, left - 1);
+    const at = Math.max(0, Math.min(this.focus.get(f.path) ?? 0, left - 1));
     const limit = this.limit.get(f.path) ?? CARDS;
     const go = (i, cx) => {
       this.focus.set(f.path, i);
@@ -229,13 +279,24 @@ export class Conflicts {
       .on_open_change((open, cx) => { this.menu = open; cx.notify(); })
       .trigger(h_flex().id("lens-cf-all").h(30).px(12).gap(6).items_center().rounded(10).border(1).border_color(c.line).text_size(12.5).font_weight(500).text_color(c.fg2)
         .cursor_pointer().hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).child("Accept all").child(ic("chevron-down", 12, c.fg3)))
-      .content(this.menu ? this.allMenu(c, d, f, (pick, cx) => { this.menu = false; write(cx, "all", pickAll(pick)); }, goNext) : div());
+      .content(this.menu ? this.allMenu(c, d, f, (pick, cx) => {
+        this.menu = false;
+        if (!three) return write(cx, "all", pickAll(pick));
+        for (const k of conflicts) drafts.set(k.id, draftFromPick(k, pick)); // into the result; Apply writes it
+        cx.notify();
+      }, goNext, three) : div());
+    // Three panes or cards: offered only when three panes fit.
+    const viewToggle = this.width >= THREE_MIN ? h_flex().flex_none().gap(2).p(2).rounded(10).bg(c.w(0.03))
+      .child(iconButton(c, "lens-cf-view-three", "columns-3", (_e, cx) => this.setView(cx, "three"), { active: three, label: "Three panes: current, result, incoming", size: 26, iconSize: 14 }))
+      .child(iconButton(c, "lens-cf-view-cards", "rows-2", (_e, cx) => this.setView(cx, "cards"), { active: !three, label: "One card per conflict", size: 26, iconSize: 14 })) : null;
+    if (three) return frame(...this.threePane(c, d, f, entry, conflicts, { at, limit, go, busy, menu, viewToggle, headRow, undo, simple, drafts, goNext }));
     const header = headRow(
       h_flex().flex_none().gap(4).items_center()
         .child(div().mr(4).text_size(12.5).text_color(c.fg2).child(`${plural(left, "conflict")} left`))
         .child(iconButton(c, "lens-cf-prev", "arrow-up", (_e, cx) => go((at - 1 + left) % left, cx), { label: "Previous conflict", size: 28, iconSize: 14 }))
         .child(iconButton(c, "lens-cf-next", "arrow-down", (_e, cx) => go((at + 1) % left, cx), { label: "Next conflict", size: 28, iconSize: 14 })),
       div().w(1).h(20).bg(c.lineSoft),
+      viewToggle,
       undo ? iconButton(c, "lens-cf-undo", "undo-2", (_e, cx) => this.undo(cx, d, f), { label: "Undo the last resolution" }) : null,
       simple.length ? div().id("lens-cf-simple-wrap").tooltip("Takes the side that changed when only one did, or either when both made the same change. The rest stay for you.")
         .child(button(c, "lens-cf-simple", "secondary", [ic("check", 13), `Resolve simple (${simple.length})`], (_e, cx) => write(cx, "simple", new Map(simple.map(([k, s]) => [k.id, s.pick === "lines" ? { lines: s.lines } : s.pick]))), { disabled: busy })) : null,
@@ -254,24 +315,265 @@ export class Conflicts {
       if (s.type === "text") { items.push(...this.textRun(c, f, s, si === 0, si === p.segs.length - 1)); continue; }
       const i = conflicts.indexOf(s);
       if (++drawn > limit) {
-        items.push(h_flex().id("lens-cf-more-cards").h(36).px(12).gap(8).items_center().justify_center().rounded(10).border(1).border_color(c.lineSoft)
-          .text_size(12.5).font_weight(500).text_color(c.fg2).cursor_pointer().hover((x) => x.bg(c.w(0.04)).text_color(c.fg))
-          .on_click((_e, cx) => { this.limit.set(f.path, limit + CARDS); cx.notify(); })
-          .child(ic("chevron-down", 13)).child(`Show ${Math.min(CARDS, left - limit)} more of ${plural(left - limit, "conflict")} below`));
+        items.push(this.moreCards(c, f, limit, left));
         break;
       }
       this.cardIndex[i] = items.length;
-      items.push(this.card(c, d, f, s, i, left, i === at, busy, (pick, cx) => { this.focus.set(f.path, Math.min(i, left - 2)); write(cx, "pick", new Map([[s.id, pick]])); }));
+      items.push(this.card(c, d, f, s, i, left, i === at, busy, (pick, cx) => { this.focus.set(f.path, Math.max(0, Math.min(i, left - 2))); write(cx, "pick", new Map([[s.id, pick]])); }));
     }
     const body = v_flex().id(`lens-cf-scroll-${f.path}`).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
       .children(items.map((el, k) => div().px(20).when(k === 0, (e) => e.pt(16)).when(k === items.length - 1, (e) => e.pb(24)).child(el)));
     return frame(header, body);
   }
 
+  moreCards(c, f, limit, left) {
+    return h_flex().id("lens-cf-more-cards").my(6).h(36).px(12).gap(8).items_center().justify_center().rounded(10).border(1).border_color(c.lineSoft)
+      .text_size(12.5).font_weight(500).text_color(c.fg2).cursor_pointer().hover((x) => x.bg(c.w(0.04)).text_color(c.fg))
+      .on_click((_e, cx) => { this.limit.set(f.path, limit + CARDS); cx.notify(); })
+      .child(ic("chevron-down", 13)).child(`Show ${Math.min(CARDS, left - limit)} more of ${plural(left - limit, "conflict")} below`);
+  }
+
+  // ── Three panes: current | result | incoming ──────────────────────────────
+
+  /** The header, the pane titles and the rows of the three-pane view: [header, body]. */
+  threePane(c, d, f, entry, conflicts, o) {
+    const { cur, inc } = this.colors(c);
+    const { drafts, at, limit, busy, go } = o;
+    const fileKey = `${d.root}/${f.path}`;
+    const total = conflicts.length;
+    const results = conflicts.map((k) => draftLines(k, drafts.get(k.id)));
+    const pending = results.filter((r) => r == null).length;
+    const ready = total - pending;
+    const set = (k, st, cx) => { if (st) drafts.set(k.id, st); else drafts.delete(k.id); cx.notify(); };
+    const simpleTodo = o.simple.filter(([k]) => results[conflicts.indexOf(k)] == null);
+    const name = splitPath(f.path).name;
+    const applyTip = !ready ? "Choose a side in a conflict first: » puts current in the result, « puts incoming"
+      : pending ? `Writes the ${plural(ready, "resolved conflict")} to the file; the other ${pending} stay for later`
+      : "Writes the result to the file and marks it resolved";
+
+    const header = o.headRow(
+      h_flex().flex_none().gap(4).items_center()
+        .child(div().mr(4).text_size(12.5).text_color(pending ? c.fg2 : c.success).child(pending ? `${plural(pending, "conflict")} left` : "All resolved in the result"))
+        .child(iconButton(c, "lens-cf-prev", "arrow-up", (_e, cx) => go((at - 1 + total) % total, cx), { label: "Previous conflict", size: 28, iconSize: 14 }))
+        .child(iconButton(c, "lens-cf-next", "arrow-down", (_e, cx) => go((at + 1) % total, cx), { label: "Next conflict", size: 28, iconSize: 14 })),
+      div().w(1).h(20).bg(c.lineSoft),
+      o.viewToggle,
+      o.undo ? iconButton(c, "lens-cf-undo", "undo-2", (_e, cx) => this.undo(cx, d, f), { label: "Undo the last Apply" }) : null,
+      simpleTodo.length ? div().id("lens-cf-simple-wrap").tooltip("Puts the obvious choice in the result: the side that changed when only one did, either when both made the same change. Apply writes it.")
+        .child(button(c, "lens-cf-simple", "secondary", [ic("check", 13), `Resolve simple (${simpleTodo.length})`], (_e, cx) => {
+          for (const [k, s] of simpleTodo) drafts.set(k.id, draftFromPick(k, s.pick === "lines" ? { lines: s.lines } : s.pick));
+          cx.notify();
+        }, { disabled: busy })) : null,
+      o.menu,
+      drafts.size ? iconButton(c, "lens-cf-reset", "rotate-ccw", (_e, cx) => { drafts.clear(); this.editing = null; cx.notify(); }, { label: "Clear every choice in the result" }) : null,
+      div().id("lens-cf-apply-wrap").tooltip(applyTip)
+        .child(button(c, "lens-cf-apply", "primary", this.working() === "apply" ? "Applying…" : [ic("check", 13), pending ? (ready ? `Apply ${ready} of ${total}` : "Apply") : "Apply and mark resolved"],
+          (_e, cx) => this.applyDrafts(cx, d, f, entry, conflicts, drafts, o.goNext), { disabled: busy || !ready })),
+    );
+
+    // Pane titles, lined up with the columns below (JetBrains: Your version | Result | Theirs).
+    const k0 = conflicts[0];
+    const title = (color, label, sub) => h_flex().flex_1().min_w(0).h(34).px(12).gap(8).items_center()
+      .child(div().size(8).flex_none().rounded_full().bg(color))
+      .child(div().flex_none().text_size(12.5).font_weight(500).text_color(c.fg).child(label))
+      .when(Boolean(sub), (e) => e.child(div().min_w(0).truncate().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(sub)));
+    const titles = h_flex().flex_none().px(20).border_b(1).border_color(c.lineSoft).bg(c.bg)
+      .child(title(cur, "Current", k0?.oursLabel || "yours"))
+      .child(div().w(GUTTER).flex_none())
+      .child(title(c.success, "Result", `${name} after the merge`))
+      .child(div().w(GUTTER).flex_none())
+      .child(title(inc, "Incoming", k0?.theirsLabel || "theirs"));
+
+    // The rows: unchanged text in all three panes, each conflict one row of three. One scroll,
+    // so the panes can't drift apart. Line numbers count each pane's own lines.
+    const items = [];
+    this.cardIndex = [];
+    if (this.msg) items.push(this.note(c));
+    const ln = { cur: 1, res: 1, inc: 1 };
+    const segs = entry.parsed.segs;
+    let drawn = 0;
+    for (let si = 0; si < segs.length; si++) {
+      const s = segs[si];
+      if (s.type === "text") {
+        items.push(...this.textRun3(c, f, s, si === 0, si === segs.length - 1, ln));
+        ln.cur += s.lines.length; ln.res += s.lines.length; ln.inc += s.lines.length;
+        continue;
+      }
+      const i = conflicts.indexOf(s);
+      if (++drawn > limit) { items.push(this.moreCards(c, f, limit, total)); break; }
+      this.cardIndex[i] = items.length;
+      items.push(this.row3(c, f, s, i, total, i === at, busy, drafts.get(s.id), results[i], ln, set, fileKey));
+      ln.cur += s.ours.length; ln.inc += s.theirs.length; ln.res += (results[i] ?? []).length;
+    }
+    const body = v_flex().flex_1().min_h(0)
+      .child(titles)
+      .child(v_flex().id(`lens-cf-scroll-${f.path}`).flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+        .children(items.map((el, k) => div().px(20).when(k === 0, (e) => e.pt(10)).when(k === items.length - 1, (e) => e.pb(24)).child(el))));
+    return [header, body];
+  }
+
+  /** One line of code with its number (none for a line that isn't in that pane's file). */
+  codeLine(c, l, n, tint = null) {
+    return h_flex().min_w_full().flex_none().pr(12)
+      .when(Boolean(tint), (e) => e.bg(A(tint, 0.07)).border_l(2).border_color(A(tint, 0.55)))
+      .child(div().w(38).flex_none().pr(10).text_right().text_color(A(c.fg3, 0.6)).child(n == null ? "" : String(n)))
+      .child(highlight(c, bareLine(l), false));
+  }
+
+  /** Unchanged text in the three panes, folded like the cards' (three lines each side kept). */
+  textRun3(c, f, s, first, last, ln) {
+    const key = `${f.path}:${s.start}`;
+    // The file's last newline isn't a line of its own.
+    const n = s.lines.length - (last && s.lines.length > 1 && s.lines.at(-1) === "" ? 1 : 0);
+    const at = { ...ln };
+    const cell = (side, from, to) => v_flex().id(`lens-tw-t-${side}-${s.start}-${from}`).flex_1().min_w(0).py(2).overflow_x_scrollbar()
+      .children(s.lines.slice(from, to).map((l, j) => this.codeLine(c, l, at[side] + from + j)));
+    const block = (from, to) => h_flex().items_start().font_family(F.mono).text_size(12).line_height(1.7)
+      .child(cell("cur", from, to)).child(div().w(GUTTER).flex_none())
+      .child(cell("res", from, to)).child(div().w(GUTTER).flex_none())
+      .child(cell("inc", from, to));
+    const lead = first ? 0 : CONTEXT, tail = last ? 0 : CONTEXT;
+    if (this.expanded.has(key) || n <= lead + tail + 2) return [block(0, n)];
+    const fold = h_flex().id(`lens-cf-fold-${key}`).h(28).my(4).px(12).gap(8).items_center().rounded(8).cursor_pointer()
+      .text_size(12).text_color(c.fg3).bg(c.w(0.02)).hover((x) => x.bg(c.w(0.05)).text_color(c.fg2))
+      .on_click((_e, cx) => { this.expanded.add(key); cx.notify(); })
+      .child(ic("chevrons-up-down", 13)).child(plural(n - lead - tail, "unchanged line"));
+    return [lead ? block(0, lead) : null, fold, tail ? block(n - tail, n) : null].filter(Boolean);
+  }
+
+  /** One conflict as a row of three: current, » ×, the result, « ×, incoming. */
+  row3(c, f, k, i, total, focused, busy, st, res, ln, set, fileKey) {
+    const { cur, inc } = this.colors(c);
+    const key = `${f.path}:${k.start}`;
+    const editKey = `${fileKey}#${k.id}`;
+    const editing = this.editing === editKey;
+    const stOf = (side) => st?.[side] ?? "none";
+    const at = { ...ln };
+    const hint = res == null ? simpleChoice(k) : null;
+    const strip = () => h_flex().h(30).flex_none().px(10).gap(6).items_center().border_b(1).border_color(c.lineSoft).bg(c.w(0.015));
+
+    const side = (s) => {
+      const color = s === "cur" ? cur : inc, lines = s === "cur" ? k.ours : k.theirs, state = stOf(s);
+      const full = this.expanded.has(`${key}:${s}`) || lines.length <= LANE_MAX;
+      const shown = full ? lines : lines.slice(0, LANE_MAX);
+      const stateLabel = state === "applied" ? h_flex().flex_none().gap(4).items_center().text_color(c.success).child(ic("check", 12, c.success)).child("In result")
+        : state === "ignored" ? div().flex_none().text_color(c.fg3).child("Ignored")
+        : div().flex_none().font_family(F.mono).text_size(11.5).text_color(c.fg3).child(plural(lines.length, "line"));
+      return v_flex().flex_1().min_w(0)
+        .child(strip()
+          .child(div().size(7).flex_none().rounded_full().bg(color))
+          .child(div().flex_none().text_size(12).font_weight(500).text_color(c.fg2).child(s === "cur" ? "Current" : "Incoming"))
+          .child(div().flex_1())
+          .child(h_flex().text_size(12).child(stateLabel)))
+        .child(lines.length
+          ? v_flex().id(`lens-tw-${s}-${i}`).py(2).font_family(F.mono).text_size(12).line_height(1.7).overflow_x_scrollbar()
+            // Done with (in the result, or ignored): faded, as JetBrains greys out a handled change.
+            .when(state !== "none", (e) => e.opacity(state === "ignored" ? 0.4 : 0.6))
+            .children(shown.map((l, j) => this.codeLine(c, l, at[s] + j, color)))
+            .when(!full, (e) => e.child(h_flex().id(`lens-tw-more-${s}-${i}`).h(28).px(12).items_center().cursor_pointer().font_family(F.sans).text_size(12).text_color(c.fg3)
+              .hover((x) => x.text_color(c.fg2)).on_click((_e, cx) => { this.expanded.add(`${key}:${s}`); cx.notify(); })
+              .child(`Show all ${lines.length} lines`)))
+          : div().px(12).py(8).text_size(12).text_color(c.fg3).when(state !== "none", (e) => e.opacity(0.5)).child("Removes these lines"));
+    };
+
+    // » × between a side and the result, while that side is still open.
+    const gutter = (s) => {
+      const g = v_flex().w(GUTTER).flex_none().pt(32).gap(2).items_center();
+      if (stOf(s) !== "none" || busy || editing) return g;
+      const color = s === "cur" ? cur : inc, word = s === "cur" ? "current" : "incoming", other = s === "cur" ? "incoming" : "current";
+      const label = stOf(s === "cur" ? "inc" : "cur") === "applied" ? `Add ${word} after ${other} in the result` : `Put ${word} in the result`;
+      return g
+        .child(iconButton(c, `lens-tw-apply-${s}-${i}`, ic(s === "cur" ? "chevrons-right" : "chevrons-left", 15, color), (_e, cx) => set(k, draftStep(k, st, s, "apply"), cx), { label, size: 24 }))
+        .child(iconButton(c, `lens-tw-ignore-${s}-${i}`, "x", (_e, cx) => set(k, draftStep(k, st, s, "ignore"), cx), { label: `Ignore ${word}'s change here`, size: 24, iconSize: 12 }));
+    };
+
+    const status = res == null ? ["Unresolved", c.error] : st?.edited != null ? ["Edited", c.success] : ["Resolved", c.success];
+    const middleStrip = strip()
+      .child(div().id(`lens-tw-title-${i}`).min_w(0).truncate().text_size(12).font_weight(500).text_color(c.fg).tooltip(`Starts at line ${k.start} of the file`).child(`Conflict ${i + 1} of ${total}`))
+      .child(h_flex().flex_none().gap(5).items_center().text_size(12).text_color(status[1]).child(div().size(6).rounded_full().bg(status[1])).child(status[0]))
+      .child(div().flex_1())
+      .when(Boolean(hint) && !busy && !editing, (e) => e.child(iconButton(c, `lens-tw-hint-${i}`, ic("lightbulb", 13, c.warning),
+        (_e, cx) => set(k, draftFromPick(k, hint.pick === "lines" ? { lines: hint.lines } : hint.pick), cx), { label: `Use the suggestion: ${hint.why.toLowerCase()}`, size: 24 })))
+      .when(!editing && !busy, (e) => e.child(iconButton(c, `lens-tw-edit-${i}`, "pencil", (_e, cx) => this.startEdit(cx, editKey, res ?? k.base ?? []), { label: "Type the result by hand", size: 24, iconSize: 13 })))
+      .when(Boolean(st) && !editing && !busy, (e) => e.child(iconButton(c, `lens-tw-reset-${i}`, "rotate-ccw", (_e, cx) => set(k, null, cx), { label: "Start this conflict over", size: 24, iconSize: 13 })));
+
+    let middle;
+    if (editing) {
+      middle = v_flex().p(8).gap(8)
+        .child(div().rounded(8).border(1).border_color(A(c.secondary, 0.5)).bg(c.bg).px(8).py(4)
+          .child(Textarea.new(this.editor).w_full().font_family(F.mono).text_size(12).line_height(1.7).text_color(c.fg)))
+        .child(h_flex().gap(6).justify_end()
+          .child(button(c, `lens-tw-cancel-${i}`, "ghost", "Cancel", (_e, cx) => { this.editing = null; try { this.editor.blur(); } catch {} cx.notify(); }))
+          .child(button(c, `lens-tw-done-${i}`, "primary", "Done", (_e, cx) => {
+            const typed = linesFromText(this.editor.value(), k);
+            this.editing = null;
+            try { this.editor.blur(); } catch {}
+            set(k, { cur: stOf("cur"), inc: stOf("inc"), order: st?.order ?? [], edited: typed }, cx);
+          })));
+    } else if (res == null) {
+      // Unresolved: the base, faded, as JetBrains shows it, until a side is put in.
+      middle = k.base?.length
+        ? v_flex().py(2).font_family(F.mono).text_size(12).line_height(1.7)
+          .child(div().px(12).py(4).font_family(F.sans).text_size(11.5).text_color(c.fg3).child("Base, before either change. Pick with » or «"))
+          .child(v_flex().id(`lens-tw-base-${i}`).opacity(0.5).overflow_x_scrollbar().children(k.base.slice(0, LANE_MAX).map((l) => this.codeLine(c, l, null))))
+        : div().px(12).py(8).text_size(12).text_color(c.fg3).child("Pick a side with » or «, or type it with the pencil");
+    } else if (!res.length) {
+      middle = div().px(12).py(8).text_size(12).text_color(c.fg3).child("Empty: these lines go");
+    } else {
+      middle = v_flex().id(`lens-tw-res-${i}`).py(2).font_family(F.mono).text_size(12).line_height(1.7).overflow_x_scrollbar()
+        .children(res.slice(0, LANE_MAX * 2).map((l, j) => this.codeLine(c, l, at.res + j, c.success)));
+    }
+
+    return h_flex().id(`lens-tw-card-${i}`).my(6).items_stretch().rounded(10).border(1)
+      .border_color(focused ? A(c.secondary, 0.45) : res == null ? A(c.error, 0.3) : c.lineSoft).bg(c.term).overflow_hidden()
+      .child(side("cur"))
+      .child(gutter("cur").border_l(1).border_color(c.lineSoft))
+      .child(v_flex().flex_1().min_w(0).border_l(1).border_r(1).border_color(c.lineSoft).child(middleStrip).child(middle))
+      .child(gutter("inc").border_r(1).border_color(c.lineSoft))
+      .child(side("inc"));
+  }
+
+  startEdit(cx, editKey, lines) {
+    if (!this.editor) {
+      this.editor = TextareaState.new({ rows: 4 });
+      try { this.editor.set_auto_grow(3, 24); this.editor.set_soft_wrap(false); } catch {}
+    }
+    this.editor.set_value(lines.map(bareLine).join("\n"));
+    this.editing = editKey;
+    this.editor.focus();
+    cx.notify();
+  }
+
+  /** Apply: writes the result's resolved conflicts; once none is left, marks the file resolved too. */
+  applyDrafts(cx, d, f, entry, conflicts, drafts, goNext) {
+    const picks = new Map();
+    for (const k of conflicts) {
+      const lines = draftLines(k, drafts.get(k.id));
+      if (lines) picks.set(k.id, { lines });
+    }
+    if (!picks.size) return;
+    const all = picks.size === conflicts.length, name = splitPath(f.path).name;
+    const key = `${d.root}/${f.path}`;
+    this.run(cx, "apply", async () => {
+      const err = await applyPicks(d.root, d.on, f.path, entry, picks);
+      forgetFile(d.root, d.on, f.path);
+      if (err) return { title: "Not changed", body: err };
+      this.drafts.delete(key);
+      if (this.editing?.startsWith(`${key}#`)) this.editing = null;
+      if (!all) return { ok: true, title: `Applied ${plural(picks.size, "conflict")}`, body: `${plural(conflicts.length - picks.size, "conflict")} still to resolve. Undo puts the file back.` };
+      const r = await markResolved(d.root, d.on, [f.path]);
+      forgetFile(d.root, d.on, f.path);
+      if (r.markers) return { title: "Applied, not marked as resolved", body: `${name} still has conflict markers (in a side's own text, maybe). Check it, then mark it resolved.` };
+      if (r.code !== 0) return humanizeGit(r, "mark the file as resolved");
+      clearUndo(d.root, f.path);
+      return { ok: true, title: `${name} is resolved`, body: null, done: true };
+    }, d, (m, cx) => { if (m?.done) goNext(cx); });
+  }
+
   /** Unchanged lines between conflicts: three each side of a conflict, the rest folded. */
   textRun(c, f, s, first, last) {
     const key = `${f.path}:${s.start}`;
-    const n = s.lines.length;
+    const n = s.lines.length - (last && s.lines.length > 1 && s.lines.at(-1) === "" ? 1 : 0); // the last newline isn't a line
     const row = (l, k) => h_flex().min_w_full().flex_none().pr(16)
       .child(div().w(44).flex_none().pr(12).text_right().text_color(A(c.fg3, 0.6)).child(String(s.start + k)))
       .child(highlight(c, l.endsWith("\r") ? l.slice(0, -1) : l, false));
@@ -350,7 +652,7 @@ export class Conflicts {
   }
 
   /** "Accept all ▾": the whole file's conflicts at once, or one side's whole file. */
-  allMenu(c, d, f, pickAll, goNext) {
+  allMenu(c, d, f, pickAll, goNext, draft = false) {
     const { cur, inc } = this.colors(c);
     const row = (id, dotColor, label, sub, fn) => v_flex().id(id).px(10).py(6).gap(2).rounded(8).cursor_pointer()
       .hover((s) => s.bg(c.w(0.06))).active((s) => s.bg(c.w(0.09))).on_mouse_down("left", stop).on_click((_e, cx) => fn(cx))
@@ -358,8 +660,8 @@ export class Conflicts {
         .child(dotColor ? div().size(7).rounded_full().bg(dotColor) : div().size(7)).child(label))
       .child(div().pl(15).text_size(11.5).line_height(1.4).text_color(c.fg3).child(sub));
     return glass(c, v_flex().id("lens-cf-all-menu").w(280).mt(6).p(6))
-      .child(row("lens-cf-all-cur", cur, "Accept current in every conflict", "Keeps what merged cleanly from both sides", (cx) => pickAll("current", cx)))
-      .child(row("lens-cf-all-inc", inc, "Accept incoming in every conflict", "Keeps what merged cleanly from both sides", (cx) => pickAll("incoming", cx)))
+      .child(row("lens-cf-all-cur", cur, "Accept current in every conflict", draft ? "Into the result; Apply writes it" : "Keeps what merged cleanly from both sides", (cx) => pickAll("current", cx)))
+      .child(row("lens-cf-all-inc", inc, "Accept incoming in every conflict", draft ? "Into the result; Apply writes it" : "Keeps what merged cleanly from both sides", (cx) => pickAll("incoming", cx)))
       .child(div().h(1).mx(4).my(4).bg(c.w(0.07)))
       .child(row("lens-cf-file-cur", cur, "Use current's whole file", "Drops every incoming change to it, and marks it resolved", (cx) => { this.menu = false; this.side(cx, d, f, "current", goNext); }))
       .child(row("lens-cf-file-inc", inc, "Use incoming's whole file", "Drops every current change to it, and marks it resolved", (cx) => { this.menu = false; this.side(cx, d, f, "incoming", goNext); }));
@@ -379,7 +681,7 @@ export class Conflicts {
     if (aLabel) actions.push(button(c, "lens-cf-side-a", "primary", aLabel, doIt(aWhat), { disabled: busy }));
     if (bLabel) actions.push(button(c, "lens-cf-side-b", "secondary", bLabel, doIt(bWhat), { disabled: busy }));
     if (!bLabel) actions.push(button(c, "lens-cf-side-del", aLabel ? "secondary" : "primary", "Delete file", doIt("delete"), { disabled: busy }));
-    if (!d.on && f.stages?.includes("2")) actions.push(button(c, "lens-cf-open", "ghost", [ic("external-link", 12), "Open"], () => exec("open", [`${d.root}/${f.path}`])));
+    if (!d.on && f.stages?.includes("2")) actions.push(button(c, "lens-cf-open", "ghost", [ic("external-link", 12), "Open"], () => openLocal(`${d.root}/${f.path}`)));
     return v_flex().p(20).gap(12)
       .when(Boolean(this.msg), (e) => e.child(this.note(c)))
       .child(this.plainCard(c, "git-merge", c.warning, title, body, actions));

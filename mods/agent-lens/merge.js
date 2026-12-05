@@ -91,6 +91,57 @@ export function rebuild(parsed, picks) {
   return out.join("\n");
 }
 
+// ── A resolution in progress (the three-pane view) ───────────────────────────
+// As in JetBrains' merge window: current on the left, the result in the middle, incoming on the
+// right. Each side of a conflict is applied into the result (» / «) or ignored (×); applying both
+// keeps them in the order applied; the result can also be typed. Nothing is written until Apply.
+// A draft: { cur, inc: "none" | "applied" | "ignored", order: ["cur" | "inc"], edited: null | lines }.
+
+export const NO_DRAFT = Object.freeze({ cur: "none", inc: "none", order: [], edited: null });
+const sideLines = (k, side) => (side === "cur" ? k.ours : k.theirs);
+
+/** The draft after applying (how "apply") or ignoring (how "ignore") one side of conflict k. */
+export function draftStep(k, st, side, how) {
+  const cur = st ?? NO_DRAFT;
+  const next = { ...cur, order: [...cur.order] };
+  if (how === "apply") {
+    if (cur[side] === "applied") return cur;
+    next[side] = "applied";
+    // Typed already: the side goes after what was typed (JetBrains appends it the same way).
+    if (cur.edited != null) next.edited = [...cur.edited, ...sideLines(k, side)];
+    else next.order.push(side);
+  } else next[side] = "ignored";
+  return next;
+}
+
+/** The lines the result has in place of conflict k, or null while it's unresolved. */
+export function draftLines(k, st) {
+  if (!st) return null;
+  if (st.edited != null) return st.edited;
+  if (st.order.length) return st.order.flatMap((s) => sideLines(k, s));
+  if (st.cur === "ignored" && st.inc === "ignored") return k.base ?? []; // neither change: back to the base
+  return null;
+}
+
+/** A one-click choice (the cards' words, "Accept all", "Resolve simple") as a draft. */
+export function draftFromPick(k, pick) {
+  if (pick && typeof pick === "object") return { cur: "applied", inc: "applied", order: [], edited: pick.lines };
+  return {
+    current: { cur: "applied", inc: "ignored", order: ["cur"], edited: null },
+    incoming: { cur: "ignored", inc: "applied", order: ["inc"], edited: null },
+    both: { cur: "applied", inc: "applied", order: ["cur", "inc"], edited: null },
+    "both-incoming": { cur: "applied", inc: "applied", order: ["inc", "cur"], edited: null },
+    base: { cur: "ignored", inc: "ignored", order: [], edited: null },
+  }[pick] ?? null;
+}
+
+/** Typed text as a conflict's lines: a CRLF file gets its "\r" back on every line. */
+export function linesFromText(text, k) {
+  const lines = text === "" ? [] : text.replace(/\r/g, "").split("\n");
+  const crlf = k.raw?.some((l) => l.endsWith("\r"));
+  return crlf ? lines.map((l) => `${l}\r`) : lines;
+}
+
 // ── Reading ──────────────────────────────────────────────────────────────────
 
 // path -> { oid, text, parsed, base: undefined | null | true }: the last read of each shown file.

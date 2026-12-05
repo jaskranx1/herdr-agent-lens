@@ -85,6 +85,13 @@ herdr-app do layout.switch --name agent-lens
 
 ### What's new
 
+- **Three-pane merge, like PyCharm:** on a wide panel a conflicted file opens as Current |
+  Result | Incoming, one scroll so the three stay lined up. **»** puts current in the result,
+  **«** puts incoming (both = both, in the order you click), **×** ignores a side, the pencil
+  lets you type the result, the bulb takes the suggested choice. Nothing is written until
+  **Apply**, which also marks the file resolved once no conflict is left. The card view is one
+  click away (header toggle) and stays the view on narrow panels. "Open" now works on Linux too.
+
 - **Resolve merge conflicts in Changes:** while a merge, rebase or cherry-pick has conflicts, a
   merge bar shows what's going on (Abort, Commit merge / Continue) and conflicted files come first.
   Each conflict shows Current and Incoming side by side with one-click Accept current / incoming /
@@ -212,6 +219,9 @@ herdr-app do space.new --name merge-demo --folder ~/merge-demo
 
 Then pick **Changes**. What to try:
 
+0. **Three panes (wide panel):** in `token.ts`, press **»** then **«** on conflict 1: the result
+   gets both, in that order. Pencil to type it, ↺ to start over, then **Apply and mark resolved**.
+   The steps below use the card view (toggle in the header).
 1. **`src/auth/token.ts`, conflict 1:** both sides rewrote `isExpired`. Compare Current and
    Incoming, show the base (clock icon), then pick Current, Incoming, Both or ⇅ (both, incoming
    first). **Undo** puts it back.

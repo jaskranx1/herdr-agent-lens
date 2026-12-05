@@ -319,6 +319,19 @@ resolver (one click per conflict, Mark as resolved).
   base toggle (history icon). Current (`secondary`, teal) and Incoming (`done`, blue) side by side
   from 720px wide, stacked below; lines on a 6% tint with a 2px edge of their color; the marker
   labels (HEAD, the branch) beside the side names. The base shows under them with Accept base.
+- **Three panes** (2026-12-06, the user asked for PyCharm's merge window): from 900px wide the
+  default view (header toggle columns-3 / rows-2 → `localStorage("mergeView")`; cards below 900).
+  Pane titles Current (marker label) | Result | Incoming (marker label), then ONE scroll of rows so
+  the panes can't drift: unchanged text in all three (folded like the cards), each conflict a row
+  of five: current, 30px gutter (» chevrons-right in teal, × ignore), result, gutter (« / ×),
+  incoming. State is a draft per conflict (`merge.js`: `{ cur, inc: none|applied|ignored, order,
+  edited }`, `draftStep` / `draftLines` / `draftFromPick`): applied sides join the result in click
+  order, both ignored = base, pencil = a shared TextareaState (typed lines get "\r" back in CRLF
+  files, sides applied after typing are appended). Unresolved result shows the base faded. Handled
+  sides fade (60% applied, 40% ignored). Nothing writes until **Apply** (`applyDrafts`: one
+  `applyPicks` with `{ lines }` picks, then `markResolved` when none is left; Undo still works).
+  Drafts are tied to the text read: a file changed on disk drops them with a note. Resolve simple
+  / Accept all fill drafts in this view instead of writing.
 - **Resolve simple** (JetBrains): both sides the same → that; only one side changed the base →
   that side; same line count everywhere and each line changed by at most one side → line by line
   ("Each side changed different lines", the usual conflict git leaves for neighbouring edits).
