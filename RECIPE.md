@@ -1,8 +1,9 @@
 # Agent Lens
 
 A Herdr workspace for watching, understanding and reviewing what your AI coding agents do.
-A sidebar with your Projects and The Crew (every agent and its status); session tabs; and a
-mode bar that switches the work area between a rich live view of the agent's session (Build),
+By default a pixel office fills the window (one team of desks per project, one developer per
+agent; see "Office view"), and an agent opens in a window over it. The classic view: a sidebar
+with your Projects and The Crew (every agent and its status); session tabs; and a mode bar that switches the work area between a rich live view of the agent's session (Build),
 plain-language explanations of the current change (Understand), a diff reviewer (Changes) and
 the agent's timeline (Activity), with a context panel that follows the mode. ported from the Figma Make design "Redesign Herdr Workspace", restyled warm: charcoal panels, one amber accent.
 
@@ -219,6 +220,115 @@ logs), `agents.js` (per-agent settings and the screen reader),
   session from its transcript, so it lags the terminal by about a second.
 - The design's Workspace switcher, Mission History, machine latency, "Auto mode" toggle and a
   separate agent composer have no Herdr equivalent and are left out.
+
+## Office view (`office.js`, `mood.js`, `store.js`, `extras/office-art.py`)
+
+- **Layout:** the `office` block (weight 1, min 320, radius 16, no border or fill) sits first in
+  `work-body`. `setView("office")` (ctx.js) shows it and hides `sidebar` and `workbench-col`;
+  `setView("classic")` does the reverse and closes the agent window. Herdr remembers which nodes
+  are hidden. The hidden workbench still matters: its stack's active child is `mode()`, the view
+  the agent window shows.
+- **One floor:** the office draws a single element as wide as the block (`on_size_change`,
+  divided by `settings().zoom`) and as tall as its content or the block, whichever is taller,
+  inside a vertical scroll. `room()` tiles `office/wall-0.png` / `wall-1.png` (480 x 88, windows on
+  a night city, a print or a clock) along the top and `office/floor.png` (480 x 384, planks)
+  under everything; `FLOOR_BG` fills while tiles load. No room boxes, no borders.
+- **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
+  and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
+  status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
+  148 x 166: the workstation (128 x 112) and a name card (40px: logo, "Name · project", status).
+  Up to 4 desks a row (`maxCols`), always one free desk; the last row's free cells hold props
+  (`PROPS`, or a two-cell meeting table / sofa). `place()` puts teams left to right with 56px
+  between them and wraps (34px between rows), from 28px margins under the wall.
+- **Corners:** a lounge, a kitchen, a library and a meeting corner (`CORNERS`), each at most once:
+  first in floor a row of teams leaves free on its right, then in rows of their own under the
+  last team, only as far as the block shows (they never make it scroll). Art only.
+- **Floating controls:** dark pills over the art (`pill()`): title with counts (top left), New
+  project (top right), machines with Add machine (bottom left), Lite mode / Settings / Classic
+  view (bottom right). Ids the tests use: `office-new-project`, `office-m-<name|local>`,
+  `office-add-machine`, `office-lite`, `office-settings`, `office-classic`, `desk-<address>`,
+  `free-<space>-<seat>`, `zone-sign-/zone-name-/zone-status-/zone-add-<space>`.
+- **A workstation** is four layers in one 128 x 112 box: `chair-<color>.png` (the project's color
+  as trim), `dev-<look>-<face>.png`, `desk-<n>.png` (lamp on; `desk-<n>-off.png` for a free desk),
+  then the agent's logo on the monitor's plate (`PLATE`) and a bubble (`bubble-*.png`, `zzz.png`)
+  beside the head. The card's border is teal for the agent the window shows, softer teal for the
+  keyboard's desk.
+- **People** (`store.js`, `localStorage("office.people")`): `{name, look, zone, seat, seen}` per
+  agent address. Names are random human names and never imply a look; seats are stable; a
+  restart hands its name and seat to the new address (`reserveSeat`). `LOOKS` in
+  `office-art.py` is indexed by the stored `look`: append to it, never reorder.
+- **Faces** (`mood.js` `expressionOf`, `office.js` `faceOf`): thinking while working, happy when
+  done, angry when it needs you or a command failed, tired after 45 minutes or near a context or
+  plan limit (`limits.js`), sleeping when idle (away after 30 minutes). The same face and words
+  show in the agent window's head.
+- **Motion:** one short move per face change (`MOVES`: a hop, a shake, dots filling in; frames
+  every 70 ms, then nothing). None in Lite mode. Nothing loops, nothing blinks.
+- **Keyboard** (the office takes focus on click): arrows move over desks in reading order, Enter
+  opens the agent (or, with its window open, hands the keyboard to it), F2 renames, Shift+F10 or
+  the menu key opens the desk menu, Esc closes the agent window, else clears the selection.
+- **Art:** `python3 extras/office-art.py [preview.png]` (Pillow) writes every sprite. Each art
+  pixel is a 4 x 4 block of device pixels shown at 2 logical px (`PX` in office.js): one to one on
+  a 2x screen, exactly half on a 1x one. A workstation is 64 x 56 art px; `DEV_AT`, `MONITOR` and
+  `PLATE` in the script must match `PLATE` and the "+" position in office.js. Portraits for the
+  window's head are 24 x 24 crops (shown 48 x 48). Everything is original, drawn with rects,
+  lines and dots: no game or asset-pack art.
+
+## The agent window (`ctx.js` `openPopup`, `sheet.js`)
+
+- **What opens:** `openOverlay({kind: "window", key: "agent-lens.agent", width: 0.66, height:
+  0.86, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
+  48px) and the body. The body follows the mode: Terminal shows the rich view (role `live`) or
+  the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
+  shell); Understand, Activity, Changes and the Editor show their role. Mods inside get
+  `props().popup` and `props().overlay`.
+- **Changing what it shows:** layout commands can't reach a window's nodes (`layout.select`
+  fails there), so a new body opens the window again under the same key: Herdr replaces it in
+  place, where it was dropped. `POP {gen, key, id}` in module scope remembers the open one;
+  `shared("lens.popup") = {gen}` tells every view (the office's Esc and Enter, the card rings).
+  `syncPopup` (run with `syncBuild`) reopens it when Terminal flips between the rich view and the
+  real terminal or the agent changes under a terminal. Another rich-view agent needs no reopen:
+  the rich view and the head follow the focused pane.
+- **Closing:** the head's ✕ closes by the window's own id (`closeSheet(props().overlay)`); Esc in
+  the office and the classic view close it too. When Herdr closes it (its terminal ended, a
+  layout switch, a newer one in its place) the head's `close()` calls `popupGone(gen)`, which
+  ignores a gen that's no longer current. A mod reload forgets `POP`, not the window: the head's
+  `init` re-registers it (`notePopup`). If `lens.popup` is cleared while the window is open, its
+  head closes it (`closeIfDropped`), except right after `closePopup` already did.
+- **Keyboard:** the window doesn't take the keyboard when it opens; the office keeps it. Enter in
+  the office hands it to the agent (`lens.focusAgent` focuses the composer; for a real terminal
+  `pane.focus {terminal}`). In the window's terminal Esc is the agent's own key.
+- **Dragging:** Herdr drags a window by presses its mods don't stop. The head and mode bar drag
+  it; main.js wraps every other role in the window in a mouse-down `stop`, so selecting text or
+  clicking in the body doesn't move it. Its controls stop their own presses.
+- **Head** (`SheetHead`): the developer's portrait with the face at their desk, name, status,
+  project, machine and agent; Stop, Restart, Rename and Close (the desk menu's actions, each off
+  with its reason from `visibility.js`), then ✕.
+
+## Visibility rules (`visibility.js`)
+
+Every show / hide / disable rule lives here and returns `{show, disabled, why}`; a control that's
+off shows `why` as its tooltip (and is dimmed), one that can't apply is hidden. Office and window:
+`canStop` (only while working or asking), `canRestart` (idle, done or away; its machine connected;
+Herdr knows how to start it), `canStartAgent` (the project's machine connected), `sheetOpen`,
+`officeKeys` (what Enter and Esc do now). Editor and finder: `canSave`, `finderRule`, `searchRule`
+(2+ characters). Git panel: `gitIdle`, `canCommit` (changed files, no private file held back, a
+message), `canPush`, `canContinue`. Explain: `checkClaude` / `canExplain` (Claude Code installed on
+that machine). Composer: `settingRule`, `canSend`.
+
+## Editor and finder (`editor.js`, `finder.js`)
+
+- **Finder** (overlay): ⌘P matches file names fuzzily (`git ls-files`, else `find`), ⌘⇧F searches
+  their text (`rg`, else `git grep`, else `grep`), results grouped by file; Enter opens the
+  Editor at the line.
+- **Editor** (workbench child `editor`, a tab in the mode bar while a file is open): Herdr's code
+  editor. ⌘S saves through `writeTextFile(path, text, expected)`, which refuses when the file
+  changed since it was read: then it asks, overwrite or load theirs. An unsaved dot shows on the
+  file and the tab; closing unsaved work asks Save / Don't save / Cancel. An untouched file follows
+  the disk; an edited one warns, naming the agent that's working. Files on another machine and
+  files near 1 MB are read-only; binary files and files over 1 MiB aren't opened; each says why.
+- **Keys:** ⌘S, ⌘P, ⌘⇧F (and ⌘⇧C) need `keys.json` entries under `"layout:agent-lens"` (README);
+  the palette has every one. Commands reach shown copies only: the office listens too, since the
+  mode bar is hidden in the office view.
 
 ## Composer (Build's message box)
 
@@ -511,5 +621,6 @@ per start with `sysctl` on macOS, `nproc` and `/proc/meminfo` on Linux). Lite mo
 
 ## Done when
 
-`herdr-app check mods/agent-lens` passes; `layout.switch {name: "agent-lens"}` shows the sidebar,
-header and mode bar; each mode renders with real data in a git repo; ⌘⇧L returns to `main`.
+`herdr-app check mods/agent-lens` passes; `layout.switch {name: "agent-lens"}` shows the office
+(or, in the classic view, the sidebar, header and mode bar); a click on a developer opens the
+agent window and ✕ closes it; each mode renders with real data in a git repo; ⌘⇧L returns to `main`.
