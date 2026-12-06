@@ -7,7 +7,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, shared, closeOverlay } from "herdr";
 import { C, A, ROOT, ic, dot, agentGlyph, stop, iconButton } from "./kit.js";
-import { activeContext, officeShown, closeSheet, notePopup, popupGone, popupJustClosed } from "./ctx.js";
+import { activeContext, officeShown, closeSheet, notePopup, popupGone, popupJustClosed, popupOpen, noteScrim } from "./ctx.js";
 import { personOf } from "./store.js";
 import { MARK } from "./projects.js";
 import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent, renameAgent, closeAgent } from "./office.js";
@@ -110,5 +110,39 @@ export class SheetHead {
       .child(div().w(1).h(18).mx(6).bg(c.line));
 
     return shell([face, who, actions, close]);
+  }
+}
+
+/** The dim behind the agent window (ctx.js openScrim): a frameless window as big as Herdr's,
+ *  15% black, under the agent window. A press on it closes the agent window (stopped, so Herdr
+ *  doesn't drag the dim); it closes itself once no agent window is open. */
+export class Scrim {
+  init(p, cx) {
+    this.overlay = p?.overlay ?? null;
+    if (this.overlay) noteScrim(this.overlay, true);
+    // A dim that never sees an agent window (one that closed while the mod reloaded) goes.
+    if (!checking()) cx.timer.after(2500, () => { if (!this.seen) this.go(); });
+  }
+
+  async close() {
+    this.gone = true;
+    if (this.overlay) noteScrim(this.overlay, false);
+  }
+
+  go() {
+    if (this.closing || this.gone || !this.overlay) return;
+    this.closing = true;
+    closeOverlay(this.overlay);
+  }
+
+  render(cx) {
+    if (!checking()) {
+      if (shared("lens.popup")) this.seen = true;
+      else if (this.seen) cx.timer.after(0, () => this.go());
+    }
+    const press = (_e, cx) => { cx.stop_propagation(); if (popupOpen()) closeSheet(); else this.go(); };
+    return div().id("lens-scrim").size_full().bg(A("#000000", 0.15))
+      .on_mouse_down("left", press)
+      .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
   }
 }

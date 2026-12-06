@@ -227,11 +227,25 @@ export function setView(view) {
 // window at a time; `lens.popup` ({gen}) says it's open, so every view redraws when it changes.
 
 const POP_KEY = "agent-lens.agent";
-const POP_SIZE = { width: 0.66, height: 0.86 }; // shares of Herdr's window
+const POP_SIZE = { width: 0.8, height: 0.9 }; // shares of Herdr's window
 let POP = null; // { gen, key, id }: the open window, what its body shows, its overlay id
 let CLOSED_AT = 0; // when closePopup last closed a window by its id
 
 export const popupOpen = () => Boolean(shared("lens.popup"));
+
+// The dim behind the window. Herdr dims only behind dialogs, so it's a window of its own: as big
+// as Herdr's, no frame, 15% black (sheet.js Scrim), opened just before the agent window so it
+// sits under it. A press on it closes the agent window; it closes itself once none is open.
+const SCRIMS = new Set(); // ids of the open dims (each says so from its init, and when it goes)
+export function noteScrim(id, open) {
+  if (open) SCRIMS.add(id);
+  else SCRIMS.delete(id);
+}
+function openScrim() {
+  if (SCRIMS.size) return;
+  const id = openOverlay({ kind: "window", width: 1, height: 1, at: { x: 0, y: 0 }, frame: "none", mod: "agent-lens", props: { role: "scrim" } });
+  if (id) SCRIMS.add(id);
+}
 
 /** The window's body for mode `m`: for Terminal, the rich view of an agent (its real terminal
  *  while a picker shows there, or for a shell); otherwise that view. `a`: the agent, if known
@@ -262,6 +276,7 @@ export function openPopup(m = mode(), a = null, { rich = false } = {}) {
   const key = JSON.stringify(body.content);
   if (POP && POP.key === key && popupOpen()) return;
   const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
+  if (!(POP && popupOpen())) openScrim(); // a new window (not another view in the open one)
   const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen) });
   POP = { gen, key, id };
   setShared("lens.popup", { gen });

@@ -110,9 +110,10 @@ herdr-app do layout.switch --name agent-lens
   the office. All the pixel art is original, drawn by `extras/office-art.py`.
 - **The agent in a window:** clicking a developer opens a window over the office: their
   portrait, name and state with Stop, Restart, Rename and Close, then Terminal (the rich view,
-  or the real terminal while it asks you something), Understand and Activity. Drag it anywhere:
-  it opens there next time. ✕ or Esc in the office closes it; Enter hands the keyboard to the
-  agent. Changes opens in it from the Git panel.
+  or the real terminal while it asks you something), Understand and Activity. It takes most of
+  the window and everything behind it dims a little; a click on the dimmed part closes it, as do
+  ✕ and Esc in the office. Drag it anywhere: it opens there next time. Enter hands the keyboard
+  to the agent. Changes opens in it from the Git panel.
 - **Editor, ⌘P, ⌘⇧F:** open files by name or search their text, edit, ⌘S saves. A file an agent
   changed while you edit asks before anything is overwritten; files on another machine, binary
   or over 1 MB open read-only or not at all, with the reason.

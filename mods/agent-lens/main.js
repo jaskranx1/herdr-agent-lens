@@ -19,7 +19,7 @@ import { Live } from "./live.js";
 import { GitPanel } from "./gitpanel.js";
 import { Rail } from "./rail.js";
 import { Office } from "./office.js";
-import { SheetHead } from "./sheet.js";
+import { SheetHead, Scrim } from "./sheet.js";
 import { EditorView, Finder, openFinder } from "./editor.js";
 import { copyClean, SelBar } from "./clip.js";
 import { detectLowEnd, setLite, lite, skipTick } from "./perf.js";
@@ -32,7 +32,7 @@ const SIMPLE = {
 };
 
 // Roles with their own state (init/render/close), one module each.
-const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead, editor: EditorView, finder: Finder };
+const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead, scrim: Scrim, editor: EditorView, finder: Finder };
 
 // The agent window's views where Esc closes the window (ctx.js sheetKeys).
 const SHEET_VIEWS = new Set(["understand", "activity", "review", "editor"]);

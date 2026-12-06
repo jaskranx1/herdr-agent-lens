@@ -275,8 +275,8 @@ logs), `agents.js` (per-agent settings and the screen reader),
 
 ## The agent window (`ctx.js` `openPopup`, `sheet.js`)
 
-- **What opens:** `openOverlay({kind: "window", key: "agent-lens.agent", width: 0.66, height:
-  0.86, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
+- **What opens:** `openOverlay({kind: "window", key: "agent-lens.agent", width: 0.8, height:
+  0.9, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
   48px) and the body. The body follows the mode: Terminal shows the rich view (role `live`) or
   the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
   shell); Understand, Activity, Changes and the Editor show their role. Mods inside get
@@ -294,6 +294,14 @@ logs), `agents.js` (per-agent settings and the screen reader),
   ignores a gen that's no longer current. A mod reload forgets `POP`, not the window: the head's
   `init` re-registers it (`notePopup`). If `lens.popup` is cleared while the window is open, its
   head closes it (`closeIfDropped`), except right after `closePopup` already did.
+- **The dim behind it** (`openScrim`, sheet.js `Scrim`): Herdr dims only behind dialogs, and a
+  dialog would take Esc from the agent's terminal and can't be dragged, so the dim is a window of
+  its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: 0}, frame: "none"}`, role `scrim`,
+  15% black. It opens only with a new agent window, just before it: Herdr puts the window opened
+  later on top, and a window replaced under its key stays there (popups and dialogs show above
+  both; checked 2026-12-07). A press on the dim closes the agent window (stopped, so Herdr doesn't
+  drag the dim); the dim closes itself once `lens.popup` is cleared, or 2.5 s after it opened if
+  it never saw an agent window (left over from a reload).
 - **Keyboard:** the window doesn't take the keyboard when it opens; the office keeps it. Enter in
   the office hands it to the agent (`lens.focusAgent` focuses the composer; for a real terminal
   `pane.focus {terminal}`). In the window's terminal Esc is the agent's own key.
