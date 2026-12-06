@@ -5,6 +5,7 @@ import { h_flex } from "gpui-base";
 import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop, iconButton } from "./kit.js";
 import { TABS, mode, setMode, closeChanges, activeContext, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen, officeShown } from "./ctx.js";
 import { syncSummary } from "./gitsync.js";
+import { shared } from "herdr";
 
 export function modebar(view) {
   const c = C();
@@ -26,6 +27,17 @@ export function modebar(view) {
     // Changes nobody has explained yet: a small accent dot on Understand.
     extra: m.id === "understand" && hasChanges && !(m.id === now) ? div().size(6).rounded_full().bg(c.pink) : null,
   }));
+  // The Editor, while files are open in it: a dot while any has unsaved changes.
+  const ed = shared("lens.editor");
+  if (ed?.count) {
+    const dirty = ed.dirty ?? [];
+    tabs.push({
+      id: "editor",
+      label: "Editor",
+      tooltip: dirty.length ? `Editor: unsaved changes in ${dirty.join(", ")}` : `Editor: ${ed.count} file${ed.count === 1 ? "" : "s"} open`,
+      extra: dirty.length ? div().size(7).flex_none().rounded_full().bg(c.primary) : null,
+    });
+  }
   if (now === "review") {
     tabs.push({
       id: "review",

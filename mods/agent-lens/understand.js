@@ -12,6 +12,7 @@ import { age } from "./perf.js";
 import { diffText, hash } from "./git.js";
 import { mode, setMode, showPanel, level, setLevel, activeContext } from "./ctx.js";
 import * as ai from "./ai.js";
+import { canExplain, checkClaude } from "./visibility.js";
 
 export const LEVELS = [
   { id: "beginner", label: "Beginner" },
@@ -249,6 +250,14 @@ export class Understand {
         .child(div().text_size(16).font_weight(500).text_color(c.fg).child("Explain the changes"))
         .child(div().mt(4).text_size(13).text_color(c.fg3).child("Pick a level. Explanations are written on demand from the real diff")))
       .child(div().w(288).flex_none().child(segmented(c, "lens-level", LEVELS, lv, (id) => setLevel(id))));
+    // Off, with its reason, while Claude is at it or when Claude Code isn't installed (visibility.js).
+    const on = store().on ?? null;
+    checkClaude(on, cx);
+    const can = canExplain({ on, loading: this.prep.explain > 0 || ex?.status === "loading" });
+    const explainButton = () => {
+      const b = button(c, "lens-explain", "primary", ["Explain these changes"], (_e, cx) => this.explain(cx), { size: "md", disabled: can.disabled });
+      return can.disabled ? b.tooltip(can.why) : b;
+    };
     let body;
     if (this.prep.explain > 0 && (!ex || ex.status !== "loading")) body = this.loading(c, "Collecting the diff…");
     else if (!ex) {
@@ -256,12 +265,12 @@ export class Understand {
         .child(h_flex().gap(8).items_center().child(ic("lightbulb", 16, c.fg3)).child(div().text_size(14).font_weight(500).text_color(c.fg).child(`Explain ${d.totals.files} changed file${d.totals.files === 1 ? "" : "s"} at ${LEVELS.find((l) => l.id === lv).label.toLowerCase()} level`)))
         .child(div().text_size(13).line_height(1.55).text_color(c.fg3).child("Claude Code reads the uncommitted diff (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. This uses your Claude plan and takes up to a minute."))
         .child(h_flex().gap(8)
-          .child(button(c, "lens-explain", "primary", ["Explain these changes"], (_e, cx) => this.explain(cx), { size: "md" })));
+          .child(explainButton()));
     } else if (ex.status === "loading") body = this.loading(c, "Claude is reading the diff and the repository…");
     else if (ex.status === "error") {
       body = v_flex().mt(20).gap(10).rounded(12).border(1).border_color(A(c.error, 0.25)).bg(A(c.error, 0.05)).p(16)
         .child(problem(c, { title: ex.title ?? "Couldn't write the explanation", body: ex.body ?? ex.text, detail: ex.detail }))
-        .child(h_flex().child(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); })));
+        .child(h_flex().child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); }, { disabled: can.disabled }))));
     } else if (!ex.json) {
       body = v_flex().mt(20).gap(10).child(h_flex().child(aiBadge(c))).child(md(c, "lens-ex-raw", ex.text));
     } else body = this.sections(c, d, ex.json);
@@ -270,7 +279,7 @@ export class Understand {
       .child(h_flex().mt(20).gap(10).items_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.surface).px(12).py(8)
         .child(ic("history", 14, c.fg3))
         .child(div().flex_1().min_w(0).text_size(13).text_color(c.fg2).child("Written for an earlier version of these changes"))
-        .child(button(c, "lens-explain-update", "secondary", "Update", (_e, cx) => this.explain(cx))))
+        .child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-explain-update", "secondary", "Update", (_e, cx) => this.explain(cx), { disabled: can.disabled }))))
       .child(body);
     return v_flex().child(head).child(body)
       .when(ex?.status === "done" && Boolean(ex.json?.approach), (e) => e.child(this.why(c, ex.json.approach)))

@@ -29,6 +29,8 @@ export const MODES = [
   // (gitpanel.js), and shows as a tab with its own ✕ only while it's open.
   { id: "review", label: "Changes", icon: "git-compare-arrows", tab: false },
   { id: "activity", label: "Activity", icon: "activity" },
+  // The Editor: a tab while files are open in it (editor.js), from ⌘P, ⌘⇧F or a file's "Edit".
+  { id: "editor", label: "Editor", icon: "file-pen", tab: false },
 ];
 /** The tabs the mode bar always shows. */
 export const TABS = MODES.filter((m) => m.tab !== false);
@@ -115,6 +117,8 @@ export function setMode(id) {
   // Changes remembers where it came from: its ✕ and Esc go back there (and close the sheet
   // again if it opened just for Changes).
   if (id === "review" && was !== "review") setShared("lens.back", { mode: isBuild(was) ? "build" : was, close: opening });
+  // So does the Editor, once its last file closes.
+  if (id === "editor" && was !== "editor") setShared("lens.editorBack", { mode: isBuild(was) ? "build" : was === "review" ? (shared("lens.back")?.mode ?? "build") : was, close: opening });
   selectMode(id);
   if (opening) run("layout.show", { id: "workbench-col" });
 }
@@ -124,6 +128,14 @@ function selectMode(id) {
   run("layout.select", { stack: "workbench", child });
   if (child === "build") { const p = focusedTerminal(activeContext()); if (p) run("pane.focus", { pane: p.pane }); }
   setShared("lens.mode", id);
+}
+
+/** The Editor's last file closed: back to the view it was opened from. */
+export function closeEditor() {
+  if (mode() !== "editor") return;
+  const back = shared("lens.editorBack") ?? {};
+  selectMode(back.mode && back.mode !== "editor" && back.mode !== "review" ? back.mode : "build");
+  if (back.close && officeShown()) hideSheet();
 }
 
 /** Leaves Changes for the view it was opened from. */

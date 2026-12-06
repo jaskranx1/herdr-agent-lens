@@ -18,6 +18,7 @@ import { readScreen, agentKind, adapterOf, loadCodexModels, commandsOf, loadCust
 import { dur } from "./activity.js";
 import * as ai from "./ai.js";
 import { setRichSelection, richSelection, copyText, wasCopied } from "./clip.js";
+import { settingRule, canSend } from "./visibility.js";
 
 export const QUICK_ACTIONS = [
   { id: "review", label: "Review latest changes", icon: "list-checks", prompt: "Review the latest changes for correctness, error handling and test gaps." },
@@ -1153,7 +1154,7 @@ export class Live {
     const main = div().id("lens-send").size(36).flex_none().rounded_full().flex().items_center().justify_center()
       .bg(live ? c.solid : c.w(0.08)).text_color(live ? c.solidFg : c.fg3)
       .when(live, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.solid, 0.88))).active((s) => s.bg(A(c.solid, 0.76))))
-      .tooltip(stopping ? `Stop ${name} (Esc)` : has ? `Send to ${name} (⏎)` : "Write a message, or press / for commands")
+      .tooltip(stopping ? `Stop ${name} (Esc)` : has ? `Send to ${name} (⏎)` : canSend(has).why)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => (stopping ? this.keys(cx, "esc") : has ? this.send(cx) : null))
       .child(stopping ? ic("stop", 16) : ic("arrow-up", 17));
@@ -1204,13 +1205,17 @@ export class Live {
     const model = this.shown(v.address, "model", cur.model);
     const effort = this.shown(v.address, "effort", cur.effort);
     const mode = this.shown(v.address, "mode", cur.mode);
-    const locked = ad.idleOnly && (v.agent.status === "working" || v.agent.status === "blocked")
-      ? `${ad.name} changes these between turns` : null;
+    // Each one's rule (visibility.js): its reason shows as the tooltip when it's off.
+    const sw = this.switching?.address === v.address ? this.switching.what : null;
+    const off = (what, listed = true) => {
+      const r = settingRule({ name: ad.name, status: v.agent.status, idleOnly: ad.idleOnly, listed, switching: sw && sw !== what ? sw : null });
+      return r.disabled ? r.why : null;
+    };
     const pick = (what) => (it, cx) => this.apply(cx, v, what, it);
     return h_flex().gap(6).items_center().min_w(0)
-      .child(this.dropdown(c, v, "model", "Model", ad.models(on), model, pick("model"), locked ?? (ad.models(on).length ? null : `${ad.name}'s model list isn't available`)))
-      .child(this.dropdown(c, v, "effort", "Effort", ad.efforts(on, model?.id), effort, pick("effort"), locked))
-      .child(this.dropdown(c, v, "mode", "Mode", ad.modes(on), mode, pick("mode"), locked));
+      .child(this.dropdown(c, v, "model", "Model", ad.models(on), model, pick("model"), off("model", ad.models(on).length > 0)))
+      .child(this.dropdown(c, v, "effort", "Effort", ad.efforts(on, model?.id), effort, pick("effort"), off("effort")))
+      .child(this.dropdown(c, v, "mode", "Mode", ad.modes(on), mode, pick("mode"), off("mode")));
   }
 
   dropdown(c, v, key, title, items, value, onPick, disabled) {

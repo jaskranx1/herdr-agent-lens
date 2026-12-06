@@ -273,6 +273,17 @@
                               "role": "activity"
                             }
                           }
+                        },
+                        {
+                          "id": "editor",
+                          "type": "block",
+                          "background": "canvas",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "editor"
+                            }
+                          }
                         }
                       ]
                     },

@@ -20,6 +20,7 @@ import { GitPanel } from "./gitpanel.js";
 import { Rail } from "./rail.js";
 import { Office } from "./office.js";
 import { SheetHead } from "./sheet.js";
+import { EditorView, Finder, openFinder } from "./editor.js";
 import { copyClean, SelBar } from "./clip.js";
 import { detectLowEnd, setLite, lite, skipTick } from "./perf.js";
 
@@ -31,10 +32,39 @@ const SIMPLE = {
 };
 
 // Roles with their own state (init/render/close), one module each.
-const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead };
+const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead, editor: EditorView, finder: Finder };
 
 // The agent sheet's views where Esc closes the sheet beside the office (ctx.js sheetKeys).
-const SHEET_VIEWS = new Set(["understand", "activity", "review"]);
+const SHEET_VIEWS = new Set(["understand", "activity", "review", "editor"]);
+
+// Palette entries and keys (<mod>.<command>) reach shown copies only, and the mode bar is hidden
+// while the office shows without the sheet: the office listens too. If Herdr hands a command to
+// both, the second copy skips it.
+let LAST_COMMAND = { c: null, at: 0 };
+function handleCommand(c, cx) {
+  if (LAST_COMMAND.c === c && Date.now() - LAST_COMMAND.at < 300) return;
+  LAST_COMMAND = { c, at: Date.now() };
+  // ⌘⇧C (keys.json, layout:agent-lens) and the palette: a clean copy (clip.js).
+  if (c === "copy-clean") { copyClean(cx); return; }
+  // "Agent Lens: Office view" / "Classic view" (office.js, ctx.js setView).
+  if (c === "view-office" || c === "view-classic") { setView(c.slice(5)); return; }
+  // "Agent Lens: Terminal / Understand / Activity": that view (beside the office, the
+  // sheet opens on it). "Changed files": the Git panel, where Changes opens from.
+  const v = /^mode-(build|understand|activity)$/.exec(c)?.[1];
+  if (v) { setMode(v); return; }
+  if (c === "changed-files") { showPanel("changes"); return; }
+  // ⌘S, ⌘P, ⌘⇧F (keys.json, layout:agent-lens) and the palette: the Editor (editor.js).
+  if (c === "save") { setShared("lens.editorCmd", { what: "save", at: Date.now() }); return; }
+  if (c === "quick-open") { openFinder("files"); return; }
+  if (c === "search-files") { openFinder("search"); return; }
+  // "Git: …" palette commands: show the Git panel and let it run the command.
+  const g = /^git-([a-z-]+)$/.exec(c)?.[1];
+  if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); return; }
+  const m = /^lite-(auto|on|off)$/.exec(c)?.[1];
+  if (!m) return;
+  setLite(m);
+  notify({ title: "Agent Lens", body: m === "auto" ? `Lite mode: automatic (${lite() ? "on" : "off"} on this machine)` : `Lite mode ${m}` });
+}
 
 export default class AgentLens extends View {
   init(_props, cx) {
@@ -47,32 +77,14 @@ export default class AgentLens extends View {
       this.parts[r] = part;
     }
     if (SHEET_VIEWS.has(this.role) && !props()?.reviewMenu) { try { this.sheetFocus = cx.focus_handle(); } catch { this.sheetFocus = null; } }
+    if ((this.role === "modebar" || this.role === "office") && !checking()) {
+      cx.spawn(async (cx) => { for (;;) handleCommand(await nextCommand(), cx); });
+    }
     // Build follows the focused pane (rich view for Claude Code, terminal otherwise). The mode
     // bar's render does this on every change; this slow check is only a safety net.
     if (this.role === "modebar" && !checking()) {
       // Lite mode (perf.js): look at the hardware once, and take the palette's lite commands.
       cx.spawn(async () => { await detectLowEnd(); });
-      cx.spawn(async (cx) => {
-        for (;;) {
-          const c = await nextCommand();
-          // ⌘⇧C (keys.json, layout:agent-lens) and the palette: a clean copy (clip.js).
-          if (c === "copy-clean") { copyClean(cx); continue; }
-          // "Agent Lens: Office view" / "Classic view" (office.js, ctx.js setView).
-          if (c === "view-office" || c === "view-classic") { setView(c.slice(5)); continue; }
-          // "Agent Lens: Terminal / Understand / Activity": that view (beside the office, the
-          // sheet opens on it). "Changed files": the Git panel, where Changes opens from.
-          const v = /^mode-(build|understand|activity)$/.exec(c)?.[1];
-          if (v) { setMode(v); continue; }
-          if (c === "changed-files") { showPanel("changes"); continue; }
-          // "Git: …" palette commands: show the Git panel and let it run the command.
-          const g = /^git-([a-z-]+)$/.exec(c)?.[1];
-          if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); continue; }
-          const m = /^lite-(auto|on|off)$/.exec(c)?.[1];
-          if (!m) continue;
-          setLite(m);
-          notify({ title: "Agent Lens", body: m === "auto" ? `Lite mode: automatic (${lite() ? "on" : "off"} on this machine)` : `Lite mode ${m}` });
-        }
-      });
       let tick = 0;
       cx.timer.every(2000, (cx) => { if (window()?.visible !== false && !skipTick(++tick)) { syncBuild(cx); syncRail(); } });
       // A terminal shown for a picker goes back to the rich view when the picker closes.

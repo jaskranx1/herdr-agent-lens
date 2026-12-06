@@ -27,6 +27,24 @@
       "group": "Agent Lens"
     },
     {
+      "title": "Agent Lens: Open file…",
+      "command": "agent-lens.quick-open",
+      "words": "quick open go to file find editor cmd-p",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Search in files…",
+      "command": "agent-lens.search-files",
+      "words": "grep find text everywhere editor",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Save file",
+      "command": "agent-lens.save",
+      "words": "editor write",
+      "group": "Agent Lens"
+    },
+    {
       "title": "Agent Lens: Office view",
       "command": "agent-lens.view-office",
       "words": "office pixel desks developers team zones agents",
