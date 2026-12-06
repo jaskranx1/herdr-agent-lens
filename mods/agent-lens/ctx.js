@@ -250,7 +250,8 @@ function openScrim() {
 /** The window's body for mode `m`: for Terminal, the rich view of an agent (its real terminal
  *  while a picker shows there, or for a shell); otherwise that view. `a`: the agent, if known
  *  before the focus has moved to it. `rich`: an agent is starting, show its rich view. */
-function popBody(m, a = null, rich = false) {
+function popBody(m, a = null, rich = false, terminal = null) {
+  if (terminal) return { id: "pop-build", type: "block", background: "background", content: { terminal } };
   if (m === "build" || m === "live") {
     const ctx = activeContext();
     const agent = a ?? ctx.agent;
@@ -271,8 +272,8 @@ function popLayout(body, gen) {
 }
 
 /** Opens the agent window on view `m` (or shows `m` in it). */
-export function openPopup(m = mode(), a = null, { rich = false } = {}) {
-  const body = popBody(m, a, rich);
+export function openPopup(m = mode(), a = null, { rich = false, terminal = null } = {}) {
+  const body = popBody(m, a, rich, terminal);
   const key = JSON.stringify(body.content);
   if (POP && POP.key === key && popupOpen()) return;
   const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
@@ -280,6 +281,13 @@ export function openPopup(m = mode(), a = null, { rich = false } = {}) {
   const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen) });
   POP = { gen, key, id };
   setShared("lens.popup", { gen });
+}
+
+/** Opens a terminal (a tab with no agent: a shell, a dev server) in the agent window. `t`:
+ *  { pane, terminal }. */
+export function openTerminal(t) {
+  run("pane.focus", { pane: t.pane });
+  openPopup("build", null, { terminal: t.terminal });
 }
 
 /** The window's head says which overlay it's in (sure even after the window was replaced). After

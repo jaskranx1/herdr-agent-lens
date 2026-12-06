@@ -237,9 +237,12 @@ logs), `agents.js` (per-agent settings and the screen reader),
   and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
   status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
   148 x 166: the workstation (128 x 112) and a name card (40px: logo, "Name · project", status).
-  Up to 4 desks a row (`maxCols`), always one free desk; the last row's free cells hold props
-  (`PROPS`, or a two-cell meeting table / sofa). `place()` puts teams left to right with 56px
-  between them and wraps (34px between rows), from 28px margins under the wall.
+  Up to 4 desks a row (`maxCols`): the agents' seats (a gap is a free desk), then one desk per
+  terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
+  empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
+  then always one free desk; the sign counts "2 agents · 1 terminal". The last row's free cells
+  hold props (`PROPS`, or a two-cell meeting table / sofa). `place()` puts teams left to right
+  with 56px between them and wraps (34px between rows), from 28px margins under the wall.
 - **Corners:** a lounge, a kitchen, a library and a meeting corner (`CORNERS`), each at most once:
   first in floor a row of teams leaves free on its right, then in rows of their own under the
   last team, only as far as the block shows (they never make it scroll). Art only.
@@ -247,7 +250,12 @@ logs), `agents.js` (per-agent settings and the screen reader),
   project (top right), machines with Add machine (bottom left), Lite mode / Settings / Classic
   view (bottom right). Ids the tests use: `office-new-project`, `office-m-<name|local>`,
   `office-add-machine`, `office-lite`, `office-settings`, `office-classic`, `desk-<address>`,
-  `free-<space>-<seat>`, `zone-sign-/zone-name-/zone-status-/zone-add-<space>`.
+  `term-<pane>`, `free-<space>-<seat>`, `zone-sign-/zone-name-/zone-status-/zone-add-<space>`,
+  and in the new-desk menu `office-new-terminal`, `office-new-<agent>`.
+- **New-desk menu** (`newAgentIn`, `renderNew`): "New in <project>", **Terminal** (Herdr's
+  `tab.new` key as its hint) first, a line, "Start an agent" and the installed agents, then how
+  many aren't installed. Terminal runs `tab.new {space}` and opens the window on the new pane
+  once Herdr has made it (`startTerminal` looks every 80 ms, up to 2.4 s).
 - **A workstation** is four layers in one 128 x 112 box: `chair-<color>.png` (the project's color
   as trim), `dev-<look>-<face>.png`, `desk-<n>.png` (lamp on; `desk-<n>-off.png` for a free desk),
   then the agent's logo on the monitor's plate (`PLATE`) and a bubble (`bubble-*.png`, `zzz.png`)
@@ -264,8 +272,9 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - **Motion:** one short move per face change (`MOVES`: a hop, a shake, dots filling in; frames
   every 70 ms, then nothing). None in Lite mode. Nothing loops, nothing blinks.
 - **Keyboard** (the office takes focus on click): arrows move over desks in reading order, Enter
-  opens the agent (or, with its window open, hands the keyboard to it), F2 renames, Shift+F10 or
-  the menu key opens the desk menu, Esc closes the agent window, else clears the selection.
+  opens the agent or terminal (or, with the window open, hands the keyboard to it), F2 renames
+  (a terminal: its tab), Shift+F10 or the menu key opens the desk menu (a terminal: Herdr's tab
+  menu), Esc closes the agent window, else clears the selection.
 - **Art:** `python3 extras/office-art.py [preview.png]` (Pillow) writes every sprite. Each art
   pixel is a 4 x 4 block of device pixels shown at 2 logical px (`PX` in office.js): one to one on
   a 2x screen, exactly half on a 1x one. A workstation is 64 x 56 art px; `DEV_AT`, `MONITOR` and
@@ -279,7 +288,8 @@ logs), `agents.js` (per-agent settings and the screen reader),
   0.9, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
   48px) and the body. The body follows the mode: Terminal shows the rich view (role `live`) or
   the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
-  shell); Understand, Activity, Changes and the Editor show their role. Mods inside get
+  shell; `openTerminal` passes a terminal desk's address); Understand, Activity, Changes and the
+  Editor show their role. Mods inside get
   `props().popup` and `props().overlay`.
 - **Changing what it shows:** layout commands can't reach a window's nodes (`layout.select`
   fails there), so a new body opens the window again under the same key: Herdr replaces it in

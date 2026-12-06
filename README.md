@@ -7,7 +7,8 @@ you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace:
   desks, each agent a developer with a name of their own, the agent's logo on their monitor and a
   face that says how it's doing: thinking while it works, happy when it's done, cross when it
   needs you or a command failed, worn out after a long run, asleep when idle. Click a developer
-  to open the agent in a window over the office; click a free desk to start an agent there.
+  to open the agent in a window over the office; click a free desk to start an agent or a
+  terminal there. A tab with no agent (a shell, a dev server) gets a desk of its own.
 - **Terminal**: a rich, live view of a Claude Code or Codex session (prompts, edits as diffs,
   commands and their output, the plan), with a composer to talk to the agent, or the agent's
   real terminal.
@@ -108,6 +109,11 @@ herdr-app do layout.switch --name agent-lens
   desk across restarts (rename with F2 or the desk menu). Faces change with one short move,
   never a loop; Lite mode keeps the office still. Arrows, Enter, F2, Shift+F10 and Esc work in
   the office. All the pixel art is original, drawn by `extras/office-art.py`.
+- **Terminals in the office:** the menu of a free desk or a team's **+** starts a **Terminal**
+  as well as an agent, laid out like Herdr's own + menu (Terminal, a line, then the agents). A tab
+  with no agent in it (a shell, a dev server) gets a desk of its own: lit, nobody in the chair, a
+  terminal sign on the monitor, its name on the card. Click it to open it in the window;
+  right-click for Herdr's tab menu (rename, close); F2 renames it.
 - **The agent in a window:** clicking a developer opens a window over the office: their
   portrait, name and state with Stop, Restart, Rename and Close, then Terminal (the rich view,
   or the real terminal while it asks you something), Understand and Activity. It takes most of

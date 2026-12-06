@@ -24,7 +24,7 @@ import { expressionOf } from "./mood.js";
 import { seatPeople, personOf, renamePerson, reserveSeat } from "./store.js";
 import { MARK, assignSpaceColors } from "./projects.js";
 import { boundKey, liteSwitch } from "./chrome.js";
-import { setView, closeSheet, setMode, mode, isBuild, openPopup, forgetStalePopup, rawFor, activeContext, syncBuild } from "./ctx.js";
+import { setView, closeSheet, setMode, mode, isBuild, openPopup, openTerminal, forgetStalePopup, rawFor, activeContext, syncBuild } from "./ctx.js";
 import { canStop, canRestart, canStartAgent, sheetOpen, officeKeys } from "./visibility.js";
 
 const PX = 2;                // logical pixels per art pixel (sizes below are multiples: pixels line up)
@@ -96,15 +96,25 @@ export function faceOf(a, now = Date.now()) {
   return expressionOf(a, { ...(MOOD[a.address] ?? {}), limits: isClaude(a) ? limits(zoneOf(a)?.machine ?? null) : null, finishedAt: FINISHED[a.address], now });
 }
 
-/** Agents by project, placed by their tab (the same ids as spaces()). */
+/** Agents by project, placed by their tab (the same ids as spaces()); and each project's
+ *  terminals: tabs with no agent in them (a shell, a dev server), one desk each. */
 function zonesNow() {
   const sp = spaces();
   const ag = agents();
+  const ps = panes();
   const zoneOfTab = {};
   for (const s of sp) for (const t of s.tabs ?? []) zoneOfTab[t.id] = s.id;
   const lists = new Map(sp.map((s) => [s.id, []]));
   for (const a of ag) lists.get(zoneOfTab[a.tab] ?? a.space)?.push(a);
-  return { sp, ag, lists };
+  const withAgent = new Set(ag.map((a) => a.tab));
+  const terms = new Map(sp.map((s) => [s.id, []]));
+  for (const s of sp) for (const t of s.tabs ?? []) {
+    if (withAgent.has(t.id)) continue;
+    const mine = ps.filter((p) => p.tab === t.id && p.terminal);
+    const lead = mine.find((p) => p.focused) ?? mine[0];
+    if (lead) terms.get(s.id).push({ tab: t.id, pane: lead.pane, terminal: lead.terminal, name: t.named ? t.name : lead.program?.name ?? "Terminal" });
+  }
+  return { sp, ag, lists, terms };
 }
 
 export const zoneOf = (a) => {
@@ -174,6 +184,11 @@ export function renameAgent(a) {
 
 export function agentMenu(a) {
   openOverlay({ mod: "agent-lens", kind: "popup", width: 248, height: 300, frame: "none", props: { role: "office", officeMenu: { address: a.address } } });
+}
+
+/** Herdr's own tab menu (rename, close, …) for a terminal's desk. */
+function tabMenu(t, space) {
+  openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: t.tab, space: space.id } } });
 }
 
 export function newAgentIn(space, seat = null) {
@@ -346,6 +361,33 @@ export class Office {
       .child(label);
   }
 
+  /** A tab with no agent in it (a shell, a dev server): a lit desk with no one at it, a terminal
+   *  sign on the monitor. Click opens it in the agent window; right-click is Herdr's tab menu. */
+  terminalDesk(c, zone, t, o) {
+    const key = `t:${t.pane}`;
+    const selected = this.sel === key;
+    const isOpen = o.open && o.shownTerm === t.terminal;
+    const ring = isOpen ? A(c.secondary, 0.9) : selected ? A(c.secondary, 0.55) : c.w(0.1);
+    return v_flex().id(`term-${t.pane}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
+      .hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
+      .cursor_pointer()
+      .tooltip(`${t.name} · a terminal in ${zoneName(zone)}\nClick to open · right-click for more`)
+      .on_click((_e, cx) => { this.sel = key; openTerminal(t); cx.notify(); })
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.sel = key; tabMenu(t, zone); cx.notify(); })
+      .child(div().relative().w(SPRITE_W).h(SPRITE_H).flex_none()
+        .child(image(sprite(`chair-${o.chair}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
+        .child(image(sprite(`desk-${o.desk}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
+        .child(div().absolute().left(PLATE.left).top(PLATE.top).w(PLATE.w).h(PLATE.h).flex().items_center().justify_center().child(ic("square-terminal", 12, c.fg2))))
+      .child(this.card(c, ring, [
+        div().size(15).flex_none().flex().items_center().justify_center().child(ic("square-terminal", 15, c.fg2)),
+        v_flex().min_w(0).gap(1)
+          .child(div().max_w(96).truncate().text_size(12.5).font_weight(600).text_color(c.fg).child(t.name))
+          .child(h_flex().min_w(0).gap(5).items_center()
+            .child(dot(A(c.fg3, 0.6)))
+            .child(div().truncate().text_size(11.5).text_color(c.fg3).child("Terminal"))),
+      ]));
+  }
+
   freeDesk(c, zone, seat, o) {
     const key = `f:${zone.id}:${seat}`;
     const selected = this.sel === key;
@@ -379,20 +421,25 @@ export class Office {
 
   /** One project's team: its sign, then its desks (a free one always) and props in the gaps.
    *  Returns { el, w, h } for the office to place. */
-  zone(c, s, zi, list, seated, faces, colors, o) {
+  zone(c, s, zi, list, terms, seated, faces, colors, o) {
     const people = list.map((a) => ({ a, p: seated[a.address] })).filter((x) => x.p);
     const top = people.reduce((m, x) => Math.max(m, x.p.seat), -1);
-    const total = people.length ? top + 2 : 1; // always one free desk
+    const seats = top + 1; // the agents' seats (a gap is a free desk)
+    const total = seats + terms.length + 1; // then the terminals, then always one free desk
     const bySeat = new Map(people.map((x) => [x.p.seat, x]));
     const cols = this.colsFor(total + 1); // room for a prop beside a small team
     const color = colors[s.id];
     const chair = MARK[color] ? color : "plain";
     const cells = [];
-    for (let seat = 0; seat < total; seat++) {
+    const add = (cell, entry) => { this.order.push({ zone: zi, i: cells.length, cols, a: null, t: null, s, ...entry }); cells.push(cell); };
+    for (let seat = 0; seat <= seats; seat++) {
+      if (seat === seats) { // the terminals' desks come before the last free desk
+        for (const t of terms) add(this.terminalDesk(c, s, t, { ...o, chair, desk: (cells.length + zi) % 4 }), { key: `t:${t.pane}`, t });
+      }
       const x = bySeat.get(seat);
-      const desk = (seat + zi) % 4;
-      cells.push(x ? this.person(c, x.a, x.p, faces[x.a.address], s, { ...o, chair, desk }) : this.freeDesk(c, s, seat, { chair, desk }));
-      this.order.push({ key: x ? `a:${x.a.address}` : `f:${s.id}:${seat}`, zone: zi, i: seat, cols, a: x?.a ?? null, s, seat });
+      const desk = (cells.length + zi) % 4;
+      if (x) add(this.person(c, x.a, x.p, faces[x.a.address], s, { ...o, chair, desk }), { key: `a:${x.a.address}`, a: x.a, seat });
+      else add(this.freeDesk(c, s, seat, { chair, desk }), { key: `f:${s.id}:${seat}`, seat });
     }
     // The last row's free cells hold props: a meeting table or a sofa corner when two are free.
     let free = total % cols === 0 ? 0 : cols - (total % cols);
@@ -404,7 +451,8 @@ export class Office {
     const st = s.status ? statusOf(c, s.status) : null;
     const can = canStartAgent(s);
     const fill = color ? (color.startsWith("#") ? color : MARK[color] ?? c.fg3) : c.fg3;
-    const counts = people.length === 0 ? "No agents yet" : `${people.length} agent${people.length === 1 ? "" : "s"}`;
+    const nAgents = people.length === 0 && !terms.length ? "No agents yet" : `${people.length} agent${people.length === 1 ? "" : "s"}`;
+    const counts = terms.length ? `${nAgents} · ${terms.length} terminal${terms.length === 1 ? "" : "s"}` : nAgents;
     const narrow = cols <= 2; // a narrow team's sign shows the count as a number (the name needs the room)
     // The team's sign: the project (its color, name, machine, branch) and, right, how many agents,
     // the most urgent state, and + for a new agent. Dark cards on the floor; the project shown now
@@ -426,7 +474,7 @@ export class Office {
       .child(h_flex().id(`zone-status-${s.id}`).flex_none().gap(6).items_center().text_size(11.5).text_color(c.fg2)
         .tooltip(`${narrow ? `${counts}. ` : ""}${st ? `Most urgent here: ${st.label}` : "No agent has reported a state here"}`)
         .child(dot(st?.color ?? A(c.fg3, 0.5), false, 7)).child(narrow ? String(people.length) : counts))
-      .child(iconButton(c, `zone-add-${s.id}`, "plus", can.disabled ? () => {} : () => newAgentIn(s), { label: can.disabled ? can.why : `New agent in ${zoneName(s)}`, size: 24, iconSize: 14 })
+      .child(iconButton(c, `zone-add-${s.id}`, "plus", can.disabled ? () => {} : () => newAgentIn(s), { label: can.disabled ? can.why : `New agent or terminal in ${zoneName(s)}`, size: 24, iconSize: 14 })
         .when(can.disabled, (e) => e.opacity(0.4)));
     const sign = h_flex().id(`zone-sign-${s.id}`).w_full().h(SIGN_H).flex_none().pb(8).gap(8).items_center()
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: s.id } } }); })
@@ -547,11 +595,14 @@ export class Office {
     if (k === "enter" || k === "space") {
       cx.stop_propagation();
       if (cur.a) this.open(cur.a, cx);
+      else if (cur.t) openTerminal(cur.t);
       else if (!canStartAgent(cur.s).disabled) newAgentIn(cur.s, cur.seat);
       return;
     }
     if (k === "f2" && cur.a) { cx.stop_propagation(); renameAgent(cur.a); return; }
-    if ((k === "shift-f10" || k === "menu") && cur.a) { cx.stop_propagation(); agentMenu(cur.a); }
+    if (k === "f2" && cur.t) { cx.stop_propagation(); run("tab.rename", { id: cur.t.tab }); return; }
+    if ((k === "shift-f10" || k === "menu") && cur.a) { cx.stop_propagation(); agentMenu(cur.a); return; }
+    if ((k === "shift-f10" || k === "menu") && cur.t) { cx.stop_propagation(); tabMenu(cur.t, cur.s); }
   }
 
   /** A dark pill floating over the art: the office's own controls. */
@@ -632,7 +683,7 @@ export class Office {
       this.focusAsk = ask;
       cx.timer.after(0, () => { try { this.focus?.focus(); } catch {} });
     }
-    const { sp, ag, lists } = zonesNow();
+    const { sp, ag, lists, terms } = zonesNow();
     const seated = seatPeople(sp.map((s) => ({ zone: s.id, list: lists.get(s.id) ?? [] })));
     const colors = assignSpaceColors(sp);
     const now = Date.now();
@@ -645,8 +696,9 @@ export class Office {
     // window's view with it, follow from here (ctx.js syncBuild, syncPopup).
     if (!checking() && open) syncBuild(cx);
     const focusedAgent = ag.find((a) => a.focused)?.address ?? null;
+    const shownTerm = panes().find((p) => p.focused)?.terminal ?? null;
     this.order = [];
-    const teams = sp.map((s, zi) => this.zone(c, s, zi, lists.get(s.id) ?? [], seated, faces, colors, { open, shown: focusedAgent }));
+    const teams = sp.map((s, zi) => this.zone(c, s, zi, lists.get(s.id) ?? [], terms.get(s.id) ?? [], seated, faces, colors, { open, shown: focusedAgent, shownTerm }));
     // agent.next / agent.prev / agent.select (keys.json) go in the office's order.
     const order = this.order.filter((x) => x.a).map((x) => x.a.address);
     if (!checking() && order.join() !== this.agentOrder) { this.agentOrder = order.join(); setAgentOrder(order); }
@@ -702,7 +754,7 @@ export class Office {
     return shell(rows);
   }
 
-  // ── A new agent at a desk: the agents Herdr knows on that project's machine ────────────────
+  // ── New at a desk: a terminal, or one of the agents Herdr knows on that project's machine ──
   initNew(want, cx) {
     this.want = want;
     this.list = null;
@@ -719,10 +771,25 @@ export class Office {
     const s = spaces().find((x) => x.id === this.want?.space);
     const close = () => closeOverlay(props().overlay);
     const body = v_flex().size_full().p(6).text_size(13);
-    const rows = [div().px(10).pt(6).pb(6).text_size(12).text_color(c.fg3).truncate().child(s ? `New agent in ${zoneName(s)}` : "This project has closed")];
+    const rows = [div().px(10).pt(6).pb(6).text_size(12).text_color(c.fg3).truncate().child(s ? `New in ${zoneName(s)}` : "This project has closed")];
+    const can = canStartAgent(s);
+    // A terminal first, as in Herdr's own + menu; a line; then the agents.
+    if (s) {
+      const key = boundKey("tab.new");
+      const off = can.disabled;
+      rows.push(h_flex().id("office-new-terminal").h(36).px(10).gap(10).flex_none().items_center().rounded(8)
+        .text_color(off ? A(c.fg3, 0.7) : c.fg)
+        .tooltip(off ? can.why : `Open a terminal in a new tab of ${zoneName(s)}: it gets a desk of its own`)
+        .when(!off, (e) => e.cursor_pointer().hover((x) => x.bg(c.w(0.05))).active((x) => x.bg(c.w(0.08)))
+          .on_click((_e, cx) => this.startTerminal(s, cx)))
+        .child(div().size(18).flex().items_center().justify_center().child(ic("square-terminal", 16, off ? A(c.fg3, 0.7) : c.fg2)))
+        .child(div().flex_1().truncate().child("Terminal"))
+        .when(Boolean(key), (e) => e.child(kbd(c, key).opacity(0.7))));
+      rows.push(div().id("office-new-line").h(1).mx(10).my(6).flex_none().bg(c.line));
+      rows.push(div().px(10).pt(2).pb(4).text_size(11.5).text_color(c.fg3).child("Start an agent"));
+    }
     if (s && this.list == null) rows.push(div().px(10).py(8).text_color(c.fg3).child("Looking for agents…"));
     if (s && this.list && !this.list.length) rows.push(div().px(10).py(8).text_color(c.fg3).child(this.error ? `Couldn't list agents: ${this.error}` : "No agents found. Install Claude Code, Codex or Gemini CLI first."));
-    const can = canStartAgent(s);
     // Installed agents to pick from; the rest only as a count (their names in the tooltip).
     const missing = (this.list ?? []).filter((k) => !k.installed);
     for (const k of s ? (this.list ?? []).filter((x) => x.installed) : []) {
@@ -749,6 +816,27 @@ export class Office {
         .child(`${missing.length} more ${missing.length === 1 ? "agent isn't" : "agents aren't"} installed`));
     }
     return glass(c, body, { radius: 14, shadow: false }).child(v_flex().id("office-new-list").size_full().overflow_y_scroll().children(rows));
+  }
+
+  /** A terminal in a new tab of `s`: the agent window opens on it once Herdr has made it (it
+   *  also gets a desk of its own in the office). */
+  startTerminal(s, cx) {
+    const before = new Set(panes().map((p) => p.pane));
+    run("tab.new", { space: s.id });
+    const close = () => closeOverlay(props().overlay);
+    const found = () => {
+      const p = panes().find((x) => !before.has(x.pane) && x.terminal);
+      if (!p) return false;
+      openTerminal({ pane: p.pane, terminal: p.terminal });
+      close();
+      return true;
+    };
+    if (found()) return;
+    let n = 0;
+    const task = cx.timer.every(80, () => {
+      if (found()) return task.cancel();
+      if (++n > 30) { task.cancel(); close(); } // not there after 2.4 s: its desk shows it when it is
+    });
   }
 
   // ── Rename the person at a desk ─────────────────────────────────────────────────────────────
