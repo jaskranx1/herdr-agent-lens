@@ -43,6 +43,18 @@
       "group": "Agent Lens"
     },
     {
+      "title": "Agent Lens: Office view",
+      "command": "agent-lens.view-office",
+      "words": "office pixel desks developers team zones agents",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Classic view",
+      "command": "agent-lens.view-classic",
+      "words": "sidebar projects crew list classic",
+      "group": "Agent Lens"
+    },
+    {
       "title": "Agent Lens: Copy clean text",
       "command": "agent-lens.copy-clean",
       "words": "copy terminal clean selection markdown claude output ⌘⇧C",

@@ -7,7 +7,7 @@ import { props, checking, shared, setShared, window, nextCommand, notify } from 
 import { C } from "./kit.js";
 import { brand, footer, panelHead } from "./chrome.js";
 import { modebar } from "./modebar.js";
-import { syncBuild, syncRail, watchRaw, showPanel } from "./ctx.js";
+import { syncBuild, syncRail, watchRaw, showPanel, setView } from "./ctx.js";
 import { Projects } from "./projects.js";
 import { Crew } from "./crew.js";
 import { Header } from "./header.js";
@@ -18,6 +18,7 @@ import { Intel } from "./intel.js";
 import { Live } from "./live.js";
 import { GitPanel } from "./gitpanel.js";
 import { Rail } from "./rail.js";
+import { Office } from "./office.js";
 import { copyClean, SelBar } from "./clip.js";
 import { detectLowEnd, setLite, lite, skipTick } from "./perf.js";
 
@@ -29,7 +30,7 @@ const SIMPLE = {
 };
 
 // Roles with their own state (init/render/close), one module each.
-const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar };
+const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office };
 
 export default class AgentLens extends View {
   init(_props, cx) {
@@ -51,6 +52,8 @@ export default class AgentLens extends View {
           const c = await nextCommand();
           // ⌘⇧C (keys.json, layout:agent-lens) and the palette: a clean copy (clip.js).
           if (c === "copy-clean") { copyClean(cx); continue; }
+          // "Agent Lens: Office view" / "Classic view" (office.js, ctx.js setView).
+          if (c === "view-office" || c === "view-classic") { setView(c.slice(5)); continue; }
           // "Git: …" palette commands: show the Git panel and let it run the command.
           const g = /^git-([a-z-]+)$/.exec(c)?.[1];
           if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); continue; }

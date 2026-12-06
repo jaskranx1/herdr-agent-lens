@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop, iconButton } from "./kit.js";
-import { MODES, mode, setMode, activeContext, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen } from "./ctx.js";
+import { MODES, mode, setMode, activeContext, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen, officeShown, closeSheet } from "./ctx.js";
 import { syncSummary } from "./gitsync.js";
 
 export function modebar(view) {
@@ -52,10 +52,13 @@ export function modebar(view) {
       .when(Boolean(ctx.branch), (e) => e.child(div().h(14).w(1).bg(c.line)).child(branchChip(c, ctx.branch)));
 
   // The top of the rounded workbench panel: its own corners follow the panel's (16 less the border).
-  return h_flex().size_full().relative().px(20).gap(16).items_center()
+  // Beside the office this is the agent sheet: its way back to the whole office.
+  const office = officeShown();
+  return h_flex().size_full().relative().pl(20).pr(office ? 10 : 20).gap(16).items_center()
     .bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft)
     .child(switcher)
-    .child(status);
+    .child(status)
+    .when(office, (e) => e.child(iconButton(c, "lens-sheet-close", "x", () => closeSheet(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 })));
 }
 
 /** The branch and whether it's pushed (↑ to push, ↓ to pull, ✓ pushed). Opens the Git panel. */

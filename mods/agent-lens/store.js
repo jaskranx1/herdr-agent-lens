@@ -138,3 +138,110 @@ export const FILE_STATUS = {
   renamed: { label: "Renamed", letter: "R", tone: "purple" },
   conflict: { label: "Conflict", letter: "!", tone: "error" },
 };
+
+// ── The office (office.js): every agent is a person at a desk ─────────────────────────────────
+// A name, a look and a seat per agent terminal (its address), the person's own data: kept in
+// localStorage across restarts, renamable, dropped 30 days after the agent was last seen.
+// `lens.people` (shared) is bumped on every change so each view re-reads it.
+
+const NAMES = ["Riya", "Marco", "Aisha", "Kenji", "Lena", "Omar", "Priya", "Diego", "Mei", "Sam", "Noor", "Theo",
+  "Zara", "Ivan", "Ama", "Luca", "Sofia", "Arjun", "Nia", "Felix", "Yuki", "Hana", "Ravi", "Elif", "Tomas", "Ines",
+  "Kofi", "Maya", "Leo", "Sana", "Jonas", "Ana", "Dev", "Tara", "Emil", "Lina", "Kai", "Rosa", "Amir", "Jun"];
+export const LOOKS = 8; // office/dev-<look>-<face>.png (extras/office-art.py)
+const KEEP_MS = 30 * 86400000;
+const SEEN_EVERY = 3600000;
+
+let PEOPLE = null; // address -> { name, look, zone, seat, seen }
+let PEOPLE_AT = null;
+function people() {
+  const stamp = shared("lens.people") ?? 0;
+  if (PEOPLE && PEOPLE_AT === stamp) return PEOPLE;
+  try { PEOPLE = JSON.parse(localStorage.getItem("office.people") ?? "{}"); } catch { PEOPLE = {}; }
+  if (!PEOPLE || typeof PEOPLE !== "object" || Array.isArray(PEOPLE)) PEOPLE = {};
+  PEOPLE_AT = stamp;
+  return PEOPLE;
+}
+function savePeople() {
+  try { localStorage.setItem("office.people", JSON.stringify(PEOPLE)); } catch {}
+  PEOPLE_AT = Date.now();
+  setShared("lens.people", PEOPLE_AT);
+}
+
+// Seats waiting for an agent that's about to start: a desk someone clicked, or a restart (which
+// also hands over the name and look). Taken by the next new agent of that program in that zone.
+let WAITING = [];
+const WAIT_MS = 120000;
+/** `want`: { zone, program, seat?, name?, look? }. */
+export function reserveSeat(want) {
+  WAITING = [...WAITING.filter((w) => Date.now() - w.at < WAIT_MS && !(w.zone === want.zone && w.seat === want.seat && want.seat != null)), { ...want, at: Date.now() }];
+}
+
+const pick = (list, used) => {
+  const free = list.filter((x) => !used.has(x));
+  const from = free.length ? free : list;
+  return from[Math.floor(Math.random() * from.length)];
+};
+
+/**
+ * Gives every live agent a person and a desk, keeping what each already had. `zones`: [{ zone,
+ * list }] (agents per project, in order). Returns address -> { name, look, seat }. Seats are
+ * stable: an agent keeps its desk while others come and go; a zone is packed again only when two
+ * or more desks in the middle stand empty.
+ */
+export function seatPeople(zones) {
+  const P = people();
+  const now = Date.now();
+  let dirty = false;
+  const live = new Set(zones.flatMap((z) => z.list.map((a) => a.address)));
+  const usedNames = new Set(zones.flatMap((z) => z.list.map((a) => P[a.address]?.name).filter(Boolean)));
+  for (const { zone, list } of zones) {
+    const taken = new Map(); // seat -> address
+    const fresh = [];
+    for (const a of list) {
+      const p = P[a.address];
+      if (p && p.zone === zone && Number.isInteger(p.seat) && !taken.has(p.seat)) taken.set(p.seat, a.address);
+      else fresh.push(a);
+    }
+    for (const a of fresh) {
+      const program = a.program?.key ?? "";
+      const w = WAITING.find((x) => x.zone === zone && (!x.program || x.program === program) && now - x.at < WAIT_MS && (x.seat == null || !taken.has(x.seat)));
+      if (w) WAITING = WAITING.filter((x) => x !== w);
+      let seat = w?.seat;
+      if (seat == null || taken.has(seat)) { seat = 0; while (taken.has(seat)) seat++; }
+      taken.set(seat, a.address);
+      const had = P[a.address];
+      const looksHere = new Set(list.map((x) => P[x.address]?.look).filter((l) => l != null));
+      const name = w?.name ?? had?.name ?? pick(NAMES, usedNames);
+      usedNames.add(name);
+      const look = w?.look ?? had?.look ?? pick([...Array(LOOKS).keys()], looksHere);
+      P[a.address] = { name, look, zone, seat, seen: now };
+      dirty = true;
+    }
+    // Pack the zone when two or more desks in the middle are free.
+    const seats = [...taken.keys()].sort((x, y) => x - y);
+    if (seats.length && seats.at(-1) + 1 - seats.length >= 2) {
+      seats.forEach((s, i) => { P[taken.get(s)].seat = i; });
+      dirty = true;
+    }
+    for (const a of list) {
+      const p = P[a.address];
+      if (now - (p.seen ?? 0) > SEEN_EVERY) { p.seen = now; dirty = true; }
+    }
+  }
+  for (const [k, p] of Object.entries(P)) if (!live.has(k) && now - (p.seen ?? 0) > KEEP_MS) { delete P[k]; dirty = true; }
+  if (dirty) savePeople();
+  return Object.fromEntries([...live].map((k) => [k, P[k]]));
+}
+
+/** The person at an agent's desk (null before the office has seated it). */
+export const personOf = (address) => people()[address] ?? null;
+
+/** Renames the person at an agent's desk. Blank keeps the old name. */
+export function renamePerson(address, name) {
+  const P = people();
+  const n = (name ?? "").replace(/\s+/g, " ").trim().slice(0, 24);
+  if (!n || !P[address] || P[address].name === n) return false;
+  P[address].name = n;
+  savePeople();
+  return true;
+}

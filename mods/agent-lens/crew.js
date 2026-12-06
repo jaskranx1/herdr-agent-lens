@@ -101,7 +101,8 @@ export class Crew {
     if (!checking()) {
       this.loadContext(cx);
       let tick = 0;
-      cx.timer.every(20000, (cx) => { if (window()?.visible !== false && !skipTick(++tick)) this.loadContext(cx); });
+      // Hidden sidebar (the office view, or ⌘B): the office reads the same logs itself.
+      cx.timer.every(20000, (cx) => { if (window()?.visible !== false && !skipTick(++tick) && !find(layout(), "sidebar")?.hidden) this.loadContext(cx); });
     }
   }
 

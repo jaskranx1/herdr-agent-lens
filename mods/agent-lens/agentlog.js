@@ -140,6 +140,60 @@ export async function readContext(file, on) {
   }
 }
 
+const MOOD = new Map(); // file -> { size, mood }
+
+// A step the person stopped (Esc, a "no" to a permission) reads as an error in the log, but
+// nothing failed.
+const NOT_FAILED = /doesn't want to proceed|was rejected|Request interrupted by user|interrupted by user/i;
+
+/** For the office's faces (mood.js): the newest tool result (failed or not, and when) and the
+ *  context in use, from the transcript's tail. Skipped when the file hasn't grown. */
+export async function readMood(file, on) {
+  const had = MOOD.get(file);
+  try {
+    const script = 's=$(stat -c %s "$1" 2>/dev/null || stat -f %z "$1"); echo "$s"; [ "$s" = "$2" ] && { echo same; exit 0; }; '
+      + 'tail -c 1500000 "$1" | grep -a -e \'"type":"tool_result"\' -e \'"usage"\' | tail -n 24';
+    const r = await exec("sh", ["-c", script, "sh", file, String(had?.size ?? -1)], { on, timeout: 10000 });
+    const nl = r.stdout.indexOf("\n");
+    const size = Number(r.stdout.slice(0, nl));
+    const rest = r.stdout.slice(nl + 1);
+    if (had && rest.trim() === "same") return had.mood;
+    const mood = { tokens: null, failedAt: null, failed: null, okAt: null };
+    let sawResult = false;
+    for (const line of rest.trim().split("\n").reverse()) {
+      let d;
+      try { d = JSON.parse(line); } catch { continue; }
+      const m = d?.message;
+      if (mood.tokens == null && d.type === "assistant" && m?.usage && m.model !== "<synthetic>") {
+        const u = m.usage;
+        const n = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+        if (n > 0) mood.tokens = n;
+      }
+      if (!sawResult && Array.isArray(m?.content)) {
+        const res = m.content.filter((x) => x?.type === "tool_result");
+        if (res.length) {
+          sawResult = true;
+          const at = Date.parse(d.timestamp) || null;
+          const text = (x) => (typeof x.content === "string" ? x.content : Array.isArray(x.content) ? x.content.map((y) => y?.text ?? "").join("\n") : "");
+          const bad = res.find((x) => x.is_error && !NOT_FAILED.test(text(x)));
+          if (bad) {
+            mood.failedAt = at;
+            mood.failed = firstLine(text(bad).replace(/<\/?tool_use_error>/g, "").replace(/^Exit code (\d+)\s*/i, "Exit code $1: ").trim(), 90) || null;
+          } else mood.okAt = at;
+        }
+      }
+      if (mood.tokens != null && sawResult) break;
+    }
+    if (Number.isFinite(size)) {
+      MOOD.set(file, { size, mood });
+      if (MOOD.size > 64) MOOD.delete(MOOD.keys().next().value);
+    }
+    return mood;
+  } catch {
+    return had?.mood ?? null;
+  }
+}
+
 /** Bytes in a string's UTF-8 form (to keep a byte offset into the transcript). */
 function utf8Len(str) {
   let n = 0;

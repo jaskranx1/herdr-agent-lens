@@ -152,3 +152,32 @@ export const hidePanel = () => run("layout.hide", { id: "panel" });
 
 export const level = () => shared("lens.level") ?? "intermediate";
 export const setLevel = (l) => setShared("lens.level", l);
+
+// ── Office or classic view (office.js) ───────────────────────────────────────────────────────
+// Office: the pixel office in place of the sidebar, with the agent sheet (`workbench-col`: Build,
+// Understand, Activity) beside it while an agent is open. Classic: the sidebar and the workbench,
+// as before the office. Each is a set of layout nodes shown or hidden, remembered by Herdr.
+
+export const officeShown = () => {
+  const o = find(layout(), "office");
+  return Boolean(o && !o.hidden);
+};
+
+export function setView(view) {
+  if (view === "classic") {
+    run("layout.show", { id: "sidebar" });
+    run("layout.show", { id: "workbench-col" });
+    run("layout.hide", { id: "office" });
+  } else {
+    run("layout.show", { id: "office" });
+    run("layout.hide", { id: "sidebar" });
+  }
+  setShared("lens.view", view);
+}
+
+/** Closes the agent sheet beside the office; the office takes the keyboard back. */
+export function closeSheet() {
+  if (!officeShown()) return;
+  run("layout.hide", { id: "workbench-col" });
+  setShared("lens.officeFocus", Date.now());
+}
