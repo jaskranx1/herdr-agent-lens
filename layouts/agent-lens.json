@@ -158,6 +158,19 @@
               "resizable": false,
               "children": [
                 {
+                  "id": "sheet-head",
+                  "type": "block",
+                  "size": {
+                    "px": 60
+                  },
+                  "content": {
+                    "mod": "agent-lens",
+                    "props": {
+                      "role": "sheethead"
+                    }
+                  }
+                },
+                {
                   "id": "modebar",
                   "type": "block",
                   "size": {

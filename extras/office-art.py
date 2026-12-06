@@ -72,11 +72,16 @@ class Canvas:
         for p in add:
             self.px[p] = c
 
-    def image(self):
+    def image(self, scale=S):
         im = Image.new("RGBA", (self.w, self.h), (0, 0, 0, 0))
         for (x, y), c in self.px.items():
             im.putpixel((x, y), c)
-        return im.resize((self.w * S, self.h * S), Image.NEAREST)
+        return im.resize((self.w * scale, self.h * scale), Image.NEAREST)
+
+    def crop(self, x0, y0, w, h):
+        out = Canvas(w, h)
+        out.px = {(x - x0, y - y0): c for (x, y), c in self.px.items() if x0 <= x < x0 + w and y0 <= y < y0 + h}
+        return out
 
 
 # ── People ──────────────────────────────────────────────────────────────────────────────────
@@ -296,6 +301,16 @@ def developer(look, face):
     return c
 
 
+# The agent sheet's header shows the same person, head and shoulders: the developer cropped
+# (x 7..24, y 0..15), saved at 4 device px per art pixel to show crisp at 2 px per art pixel.
+PORTRAIT = (7, 0, 18, 16)
+PORTRAIT_SCALE = 4
+
+
+def portrait(look, face):
+    return developer(look, face).crop(*PORTRAIT)
+
+
 # ── Furniture ───────────────────────────────────────────────────────────────────────────────
 
 # Chairs take the project's color (the same names as the project avatars).
@@ -475,12 +490,15 @@ def main():
     made["plant"] = plant()
     made["cooler"] = cooler()
     made["shelf"] = shelf()
+    portraits = {f"portrait-{i}-{face}": portrait(look, face) for i, look in enumerate(LOOKS) for face in FACES}
     for name in os.listdir(OUT):
-        if name.endswith(".png") and name[:-4] not in made:
+        if name.endswith(".png") and name[:-4] not in made and name[:-4] not in portraits:
             os.remove(os.path.join(OUT, name))
     for name, canvas in made.items():
         canvas.image().save(os.path.join(OUT, f"{name}.png"), optimize=True)
-    print(f"wrote {len(made)} sprites to {OUT}")
+    for name, canvas in portraits.items():
+        canvas.image(PORTRAIT_SCALE).save(os.path.join(OUT, f"{name}.png"), optimize=True)
+    print(f"wrote {len(made) + len(portraits)} sprites to {OUT}")
     if len(sys.argv) > 1:
         preview(made, sys.argv[1])
 

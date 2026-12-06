@@ -7,7 +7,7 @@ import { props, checking, shared, setShared, window, nextCommand, notify } from 
 import { C } from "./kit.js";
 import { brand, footer, panelHead } from "./chrome.js";
 import { modebar } from "./modebar.js";
-import { syncBuild, syncRail, watchRaw, showPanel, setView } from "./ctx.js";
+import { syncBuild, syncRail, watchRaw, showPanel, setView, setMode, sheetKeys } from "./ctx.js";
 import { Projects } from "./projects.js";
 import { Crew } from "./crew.js";
 import { Header } from "./header.js";
@@ -19,6 +19,7 @@ import { Live } from "./live.js";
 import { GitPanel } from "./gitpanel.js";
 import { Rail } from "./rail.js";
 import { Office } from "./office.js";
+import { SheetHead } from "./sheet.js";
 import { copyClean, SelBar } from "./clip.js";
 import { detectLowEnd, setLite, lite, skipTick } from "./perf.js";
 
@@ -30,7 +31,10 @@ const SIMPLE = {
 };
 
 // Roles with their own state (init/render/close), one module each.
-const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office };
+const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead };
+
+// The agent sheet's views where Esc closes the sheet beside the office (ctx.js sheetKeys).
+const SHEET_VIEWS = new Set(["understand", "activity", "review"]);
 
 export default class AgentLens extends View {
   init(_props, cx) {
@@ -42,6 +46,7 @@ export default class AgentLens extends View {
       part.init?.(props(), cx);
       this.parts[r] = part;
     }
+    if (SHEET_VIEWS.has(this.role) && !props()?.reviewMenu) { try { this.sheetFocus = cx.focus_handle(); } catch { this.sheetFocus = null; } }
     // Build follows the focused pane (rich view for Claude Code, terminal otherwise). The mode
     // bar's render does this on every change; this slow check is only a safety net.
     if (this.role === "modebar" && !checking()) {
@@ -54,6 +59,11 @@ export default class AgentLens extends View {
           if (c === "copy-clean") { copyClean(cx); continue; }
           // "Agent Lens: Office view" / "Classic view" (office.js, ctx.js setView).
           if (c === "view-office" || c === "view-classic") { setView(c.slice(5)); continue; }
+          // "Agent Lens: Terminal / Understand / Activity": that view (beside the office, the
+          // sheet opens on it). "Changed files": the Git panel, where Changes opens from.
+          const v = /^mode-(build|understand|activity)$/.exec(c)?.[1];
+          if (v) { setMode(v); continue; }
+          if (c === "changed-files") { showPanel("changes"); continue; }
           // "Git: …" palette commands: show the Git panel and let it run the command.
           const g = /^git-([a-z-]+)$/.exec(c)?.[1];
           if (g) { showPanel("changes"); setShared("lens.gitCommand", { what: g, at: Date.now() }); continue; }
@@ -76,6 +86,7 @@ export default class AgentLens extends View {
 
   draw(role, cx) {
     if (SIMPLE[role]) return SIMPLE[role](this, cx);
+    if (this.parts[role] && SHEET_VIEWS.has(role) && this.sheetFocus) return sheetKeys(this, v_flex().id(`sheet-${role}`).size_full().child(this.parts[role].render(cx)), role, cx);
     if (this.parts[role]) return this.parts[role].render(cx);
     return div().p(12).text_color(C().fg3).child(`Unknown Agent Lens role: ${role}`);
   }

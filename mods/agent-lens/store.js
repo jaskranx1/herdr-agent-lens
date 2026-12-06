@@ -3,7 +3,7 @@
 
 import { shared, setShared, window } from "herdr";
 import { repoOf, changes, fileDiff } from "./git.js";
-import { activeContext } from "./ctx.js";
+import { activeContext, showPanel } from "./ctx.js";
 import { age } from "./perf.js";
 
 const S = { cwd: null, on: null, root: null, data: null, error: null, at: 0, loading: false, loadingAt: 0, diffs: new Map(), gen: 0 };
@@ -129,6 +129,14 @@ function pruneReviews(root, sig) {
 export const selectedFile = (root) => shared("lens.file")?.[root] ?? null;
 export function selectFile(root, path) {
   setShared("lens.file", { ...(shared("lens.file") ?? {}), [root]: path });
+}
+
+/** Points at a changed file in the Git panel: the panel opens with the file highlighted (its
+ *  section unfolded). Changes itself opens from there, when the file is clicked. */
+export function revealInGit(root, path) {
+  if (root && path) selectFile(root, path);
+  showPanel("changes");
+  setShared("lens.gitReveal", { root: root ?? null, path: path ?? null, at: Date.now() });
 }
 
 export const FILE_STATUS = {

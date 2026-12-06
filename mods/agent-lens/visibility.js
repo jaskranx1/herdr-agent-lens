@@ -51,5 +51,5 @@ export const sheetOpen = () => {
 /** The office's own keys (arrows, Enter, F2, the menu key) work only while nothing is open over
  *  it: with the agent sheet open the keyboard belongs to the agent (Esc still closes the sheet). */
 export const officeKeys = () => (sheetOpen()
-  ? rule(false, false, "The agent sheet is open: Esc closes it")
+  ? rule(false, false, "The agent sheet is open: Enter types to its agent, Esc closes it")
   : rule(true));

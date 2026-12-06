@@ -3,6 +3,7 @@
 import { spaces, panes, agents, layout, run, shared, setShared, hc, window } from "herdr";
 import { agentKind, panelOpen as agentPanelOpen } from "./agents.js";
 import { find } from "./kit.js";
+import { sheetOpen } from "./visibility.js";
 
 export function activeContext() {
   const sp = spaces().find((s) => s.active) ?? null;
@@ -22,11 +23,15 @@ export function activeContext() {
 }
 
 export const MODES = [
-  { id: "build", label: "Build", icon: "square-terminal" },
+  { id: "build", label: "Terminal", icon: "square-terminal" },
   { id: "understand", label: "Understand", icon: "lightbulb" },
-  { id: "review", label: "Changes", icon: "git-compare-arrows" },
+  // Changes isn't a tab you pick: it opens when you click a changed file in the Git panel
+  // (gitpanel.js), and shows as a tab with its own ✕ only while it's open.
+  { id: "review", label: "Changes", icon: "git-compare-arrows", tab: false },
   { id: "activity", label: "Activity", icon: "activity" },
 ];
+/** The tabs the mode bar always shows. */
+export const TABS = MODES.filter((m) => m.tab !== false);
 
 export function mode() {
   return find(layout(), "workbench")?.active ?? "build";
@@ -102,12 +107,31 @@ export function syncBuild(cx) {
   });
 }
 
+/** Shows a view in the workbench. Beside the office that's the agent sheet: it opens too. */
 export function setMode(id) {
   if (!MODES.some((m) => m.id === id)) return;
+  const was = mode();
+  const opening = officeShown() && !sheetOpen();
+  // Changes remembers where it came from: its ✕ and Esc go back there (and close the sheet
+  // again if it opened just for Changes).
+  if (id === "review" && was !== "review") setShared("lens.back", { mode: isBuild(was) ? "build" : was, close: opening });
+  selectMode(id);
+  if (opening) run("layout.show", { id: "workbench-col" });
+}
+
+function selectMode(id) {
   const child = id === "build" ? buildChild() : id;
   run("layout.select", { stack: "workbench", child });
   if (child === "build") { const p = focusedTerminal(activeContext()); if (p) run("pane.focus", { pane: p.pane }); }
   setShared("lens.mode", id);
+}
+
+/** Leaves Changes for the view it was opened from. */
+export function closeChanges() {
+  if (mode() !== "review") return;
+  const back = shared("lens.back") ?? {};
+  selectMode(back.mode && back.mode !== "review" ? back.mode : "build");
+  if (back.close && officeShown()) hideSheet();
 }
 
 
@@ -168,16 +192,46 @@ export function setView(view) {
     run("layout.show", { id: "sidebar" });
     run("layout.show", { id: "workbench-col" });
     run("layout.hide", { id: "office" });
+    run("layout.hide", { id: "sheet-head" });
   } else {
     run("layout.show", { id: "office" });
+    run("layout.show", { id: "sheet-head" });
     run("layout.hide", { id: "sidebar" });
   }
   setShared("lens.view", view);
 }
 
-/** Closes the agent sheet beside the office; the office takes the keyboard back. */
+/** Closes the agent sheet beside the office; the office takes the keyboard back. Changes, if it
+ *  was showing, gives way to the view it came from (it opens again from the Git panel). */
 export function closeSheet() {
   if (!officeShown()) return;
+  if (mode() === "review") selectMode(shared("lens.back")?.mode ?? "build");
+  hideSheet();
+}
+
+function hideSheet() {
   run("layout.hide", { id: "workbench-col" });
   setShared("lens.officeFocus", Date.now());
+}
+
+/** Beside the office, Esc in the sheet's Understand, Activity and Changes views closes the sheet
+ *  (Changes: back to where it came from). The view takes the keyboard when it comes up and when
+ *  its empty parts are clicked; a text box keeps its own Esc. Not in the Terminal: there Esc is
+ *  the agent's own key (it stops what the agent is doing). `owner.sheetFocus`: a focus handle. */
+export function sheetKeys(owner, el, id, cx) {
+  if (!owner.sheetFocus) return el;
+  const up = officeShown() && sheetOpen() && mode() === id;
+  if (up && !owner.sheetUp) cx.timer.after(16, () => { try { owner.sheetFocus.focus(); } catch {} });
+  owner.sheetUp = up;
+  return el.track_focus(owner.sheetFocus)
+    .on_key_down((e, cx) => {
+      if (e.keystroke !== "escape" || !officeShown() || !owner.sheetFocus.is_focused()) return;
+      cx.stop_propagation();
+      if (mode() === "review") closeChanges();
+      else closeSheet();
+    })
+    .on_mouse_down("left", () => {
+      if (!officeShown() || owner.sheetFocus.is_focused()) return;
+      try { owner.sheetFocus.focus(); } catch {}
+    });
 }

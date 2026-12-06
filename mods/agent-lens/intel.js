@@ -9,7 +9,7 @@ import { shared, setShared, run, machines, openOverlay, checking, layout, settin
 import { C, A, F, ic, dot, badge, aiBadge, verifiedBadge, button, iconButton, segmented, sectionTitle, emptyState, meter, dlRow, plusMinus, skeleton, statusOf, agentTile, spinner, fmtK, ago, clock, splitPath, card, VENDOR, codeSample, agentGlyph, statusChip, statTile, lifted, statRow, find, agentTone, art, vGradient, problem } from "./kit.js";
 import { mode, setMode, activeContext, level, panelOpen, panelChild } from "./ctx.js";
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
-import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf, fileSig } from "./store.js";
+import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf, fileSig, revealInGit } from "./store.js";
 import { usedBy, isTest, hash } from "./git.js";
 import { eventIcon, dur, explainEdit } from "./activity.js";
 import { explainFor, md, qaCard, saveNote } from "./understand.js";
@@ -404,7 +404,7 @@ export class Intel {
           .child(v_flex().id("lens-detail-out").px(12).py(8).max_h(260).overflow_y_scrollbar().text_color(c.fg2).children((e.output ?? "").split("\n").slice(0, 60).map((l) => div().whitespace_nowrap().child(l || " "))))))
         .when(Boolean(e.body) && e.kind !== "command", (x) => x.child(div().mt(14).child(md(c, `lens-detail-${e.id}`, (e.body ?? "").slice(0, 4000), 12.5))))
         .when(e.kind === "edit", (x) => x.child(h_flex().mt(14).gap(8)
-          .when(Boolean(inDiff), (y) => y.child(button(c, "lens-view-change", "secondary", ["View change", ic("arrow-up-right", 13)], () => { selectFile(S2.root, rel); setMode("review"); })))
+          .when(Boolean(inDiff), (y) => y.child(button(c, "lens-view-change", "secondary", ["Show in Git panel", ic("arrow-up-right", 13)], () => revealInGit(S2.root, rel)).tooltip("Shows this file in the Git panel: click it there to see the change")))
           .child(explainEdit(c, "lens-explain-ev", S2.root, rel, inDiff)))))
       .child(v_flex()
         .child(sectionTitle(c, "File events", div().text_size(11.5).text_color(c.fg3).child(`${fileEvents.length} edits`)))

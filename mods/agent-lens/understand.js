@@ -7,7 +7,7 @@ import { h_flex, v_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop, plusMinus, changeKinds, problem } from "./kit.js";
 import { humanizeGit } from "./humanize.js";
-import { store, refresh, diffOf, poll, selectFile, FILE_STATUS } from "./store.js";
+import { store, refresh, diffOf, poll, selectFile, FILE_STATUS, revealInGit } from "./store.js";
 import { age } from "./perf.js";
 import { diffText, hash } from "./git.js";
 import { mode, setMode, showPanel, level, setLevel, activeContext } from "./ctx.js";
@@ -201,7 +201,7 @@ export class Understand {
   empty(c, S) {
     const ctx = activeContext();
     const name = ctx.agent?.program?.name ?? "The agent";
-    const toBuild = button(c, "lens-to-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build"));
+    const toBuild = button(c, "lens-to-build", "secondary", ["Open the Terminal", ic("arrow-right", 13)], () => setMode("build"));
     // git couldn't list the changes: say why in words, its own text quietly, and offer to try again.
     if (!S.data && S.error && S.error !== "not-a-repo" && S.error !== "no-folder") {
       const h = humanizeGit(S.error, "read the changes");
@@ -238,7 +238,8 @@ export class Understand {
         .child(div().flex_none().text_size(13).font_weight(500).text_color(c.fg).child(`${t.files} ${t.files === 1 ? "file" : "files"}`))
         .child(plusMinus(c, t.add, t.del, 13))
         .child(div().min_w(0).truncate().text_size(13).text_color(c.fg3).child(changeKinds(t)))
-        .child(div().ml_auto().child(button(c, "lens-review", "secondary", ["Review changes", ic("arrow-right", 13)], () => setMode("review")))));
+        .child(div().ml_auto().child(button(c, "lens-review", "secondary", ["Review in Git panel", ic("arrow-right", 13)], () => revealInGit(null, null))
+          .tooltip("The changed files are in the Git panel: click one to see its change"))));
   }
 
   explanation(c, d, ex, cx, earlier = false) {
@@ -398,7 +399,7 @@ export class Understand {
         .child(div().flex_none().text_color(c.fg).child(name)))
       .child(div().flex_none().text_size(11).text_color(c.fg3).child(`${st.label} · ${idx + 1}/${files.length}`))
       .when(files.length > 1, (e) => e.child(iconButton(c, "lens-prev-file", "chevron-down", go(1), { label: "Next changed file", size: 24, iconSize: 13 })))
-      .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => { selectFile(d.root, f.path); setMode("review"); }, { label: "Open in Changes", size: 24, iconSize: 14 }));
+      .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => revealInGit(d.root, f.path), { label: "Show in the Git panel (click it there to see the change)", size: 24, iconSize: 14 }));
     // Drawn in pages: a new file is one hunk of its every line, and drawing a thousand rows at
     // once took longer than Herdr allows a view (it showed "could not be re-rendered").
     let limit = this.fileLimit?.[f.path] ?? 200;

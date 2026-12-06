@@ -8,8 +8,8 @@ import { h_flex, v_flex, InputState, Input, Popover, Popup } from "gpui-base";
 import { checking, run, pickFolder, shared, layout } from "herdr";
 import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe, details } from "./kit.js";
 import { humanizeGit, humanizeError } from "./humanize.js";
-import { panelOpen, panelChild, setMode, activeContext } from "./ctx.js";
-import { selectFile } from "./store.js";
+import { panelOpen, panelChild, setMode, activeContext, mode } from "./ctx.js";
+import { selectFile, selectedFile } from "./store.js";
 import { age } from "./perf.js";
 import { sync, refreshSync, pollSync, syncState, unsafeRoot, riskyFiles, isStaged, isUnstaged, isConflict, loadLog, moreLog, setLogScope, detailOf, loadBranches, loadPr, loadStashes, loadPrs, listOf, ghUrl, openUrl, act, checkGhAuth, repoNameFor, homeLike, validRemoteUrl, MAX_LOG } from "./gitsync.js";
 import { graphCell, graphContinue, laneTint, ROW_H } from "./graph.js";
@@ -169,6 +169,13 @@ export class GitPanel {
     // Hidden (another panel tab, or the panel closed): nothing to build.
     if (!visible() && !checking()) return div().size_full().bg(c.side);
     refreshSync(cx, age(3000));
+    // A file pointed at from elsewhere ("Show in Git panel"): unfold the file sections once, so
+    // its highlighted row is in view.
+    const rv = shared("lens.gitReveal");
+    if (rv && rv.at !== this.revealSeen) {
+      this.revealSeen = rv.at;
+      if (Date.now() - rv.at < 30000) for (const k of ["merge", "staged", "changes"]) this.sec[k] = true;
+    }
     // A "Git: …" command from the palette (main.js), taken once. It waits for this folder's first
     // read and for an action already running: run before those, it was dropped without a word
     // (Git: Fetch did nothing when the panel hadn't been open yet).
@@ -491,10 +498,14 @@ export class GitPanel {
       ];
     let nameEl = div().flex_none().max_w(180).truncate().text_size(13).text_color(s.col).child(folder ? `${name}/` : name);
     if (s.gone) nameEl = nameEl.line_through();
+    // The selected file (clicked, or pointed at from another view), as VS Code marks it: plain
+    // while its change is open in Changes, fainter otherwise.
+    const picked = Boolean(S.root) && selectedFile(S.root) === f.path.replace(/\/$/, "");
     return h_flex().id(`lens-gf-${where}-${i}`).h(22).pl(24).pr(8).gap(6).items_center().cursor_pointer()
-      .hover((x) => x.bg(c.w(0.04)))
+      .when(picked, (x) => x.bg(mode() === "review" ? c.selected : c.w(0.05)))
+      .hover((x) => x.bg(picked && mode() === "review" ? c.selected : c.w(0.04)))
       .on_hover((h, cx) => this.setHover(h, key, cx))
-      .tooltip(`${f.path} • ${s.label}`)
+      .tooltip(`${f.path} • ${s.label}${where === "merge" ? " · click to merge it" : " · click to see the change"}`)
       .on_click(() => { if (S.root) selectFile(S.root, f.path.replace(/\/$/, "")); setMode("review"); })
       .child(fileIcon(c, f.path))
       .child(nameEl)

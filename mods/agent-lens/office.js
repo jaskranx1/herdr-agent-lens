@@ -13,7 +13,7 @@
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, InputState, Input } from "gpui-base";
-import { agents, spaces, panes, run, hc, shared, openOverlay, closeOverlay, props, window, layout, checking, machines, knownAgents, settings, notify, setAgentOrder } from "herdr";
+import { agents, spaces, panes, run, hc, shared, setShared, openOverlay, closeOverlay, props, window, layout, checking, machines, knownAgents, settings, notify, setAgentOrder } from "herdr";
 import { C, A, F, ROOT, ic, dot, glass, statusOf, agentGlyph, find, stop, iconButton, button, art, kbd } from "./kit.js";
 import { lite, skipTick } from "./perf.js";
 import { isClaude, findTranscript, readMood } from "./agentlog.js";
@@ -22,7 +22,7 @@ import { expressionOf } from "./mood.js";
 import { seatPeople, personOf, renamePerson, reserveSeat } from "./store.js";
 import { MARK, assignSpaceColors } from "./projects.js";
 import { boundKey, liteSwitch } from "./chrome.js";
-import { setView, closeSheet } from "./ctx.js";
+import { setView, closeSheet, setMode, mode, isBuild } from "./ctx.js";
 import { canStop, canRestart, canStartAgent, sheetOpen, officeKeys } from "./visibility.js";
 
 const PX = 3; // logical pixels per art pixel
@@ -45,7 +45,27 @@ const MOVES = {
   arrive: [{ dy: 18, o: 0.4 }, { dy: 12, o: 0.7 }, { dy: 6, o: 1 }, { dy: 0, o: 1 }],
 };
 
-const TONES = (c) => ({ working: c.working, warning: c.warning, error: c.error, done: c.done, idle: c.fg3 });
+export const TONES = (c) => ({ working: c.working, warning: c.warning, error: c.error, done: c.done, idle: c.fg3 });
+
+// What the faces go by besides an agent's status, shared by the office and the agent sheet's
+// header (sheet.js): module scope is shared by every Agent Lens view.
+export const MOOD = {}; // address -> readMood() (Claude Code logs)
+const FINISHED = {};  // address -> when it was seen to stop working
+const LAST = {};      // address -> its status at the last look
+
+/** Notes agents that just stopped working (they look happy for a while). */
+export function noteStatuses(ag, now = Date.now()) {
+  for (const a of ag) {
+    if (LAST[a.address] === "working" && a.status !== "working") FINISHED[a.address] = now;
+    if (a.status === "working") delete FINISHED[a.address];
+    LAST[a.address] = a.status;
+  }
+}
+
+/** The face of an agent's developer (mood.js expressionOf, with what the office knows). */
+export function faceOf(a, now = Date.now()) {
+  return expressionOf(a, { ...(MOOD[a.address] ?? {}), limits: isClaude(a) ? limits(zoneOf(a)?.machine ?? null) : null, finishedAt: FINISHED[a.address], now });
+}
 
 /** Agents by project, placed by their tab (the same ids as spaces()). */
 function zonesNow() {
@@ -58,12 +78,12 @@ function zonesNow() {
   return { sp, ag, lists };
 }
 
-const zoneOf = (a) => {
+export const zoneOf = (a) => {
   const sp = spaces();
   return sp.find((s) => (s.tabs ?? []).some((t) => t.id === a.tab)) ?? sp.find((s) => s.id === a.space) ?? null;
 };
 const tabOf = (a) => spaces().flatMap((s) => s.tabs ?? []).find((t) => t.id === a.tab) ?? null;
-const zoneName = (s) => (s?.name === "~" ? "Home" : s?.name ?? "");
+export const zoneName = (s) => (s?.name === "~" ? "Home" : s?.name ?? "");
 
 // ── Actions (the desk menu, the keyboard and the agent sheet share them) ─────────────────────
 
@@ -150,12 +170,9 @@ export class Office {
     this.width = 0;
     this.sel = null;        // the keyboard's desk: "a:<address>" or "f:<zone>:<seat>"
     this.order = [];        // desks in reading order, from the last draw
-    this.mood = {};         // address -> readMood() (Claude Code logs)
     this.prev = null;       // address -> face at the last draw (null before the first)
     this.anim = {};         // address -> { kind, i }
     this.ticking = false;
-    this.finished = {};     // address -> when the office saw it stop working
-    this.lastStatus = {};
     this.focusAsk = shared("lens.officeFocus") ?? 0;
     this.loading = false;
     if (checking()) return;
@@ -186,14 +203,14 @@ export class Office {
           try {
             const found = await findTranscript(a, ps.find((p) => p.pane === a.pane)?.cwd, on);
             const m = found ? await readMood(found.file, on) : null;
-            if (JSON.stringify(m ?? null) !== JSON.stringify(this.mood[a.address] ?? null)) { this.mood[a.address] = m; changed = true; }
+            if (JSON.stringify(m ?? null) !== JSON.stringify(MOOD[a.address] ?? null)) { MOOD[a.address] = m; changed = true; }
           } catch {}
         }
         for (const on of machinesUsed) refreshLimits(cx, on || null, 60000);
       } finally {
         this.loading = false;
       }
-      if (changed) cx.notify();
+      if (changed) { cx.notify(); setShared("lens.moods", Date.now()); } // the sheet's header too
     });
   }
 
@@ -344,9 +361,12 @@ export class Office {
       .child(h_flex().flex_wrap().gap(GAP).px(PAD).pb(PAD).children(cells));
   }
 
+  // The sheet opens on the agent; the keyboard stays in the office (Esc closes the sheet, Enter
+  // hands the keyboard to the agent). A beat later: the pane's own focus comes first.
   open(a, cx) {
     openAgent(a);
     try { this.focus?.focus(); } catch {}
+    cx.timer.after(60, () => { try { this.focus?.focus(); } catch {} });
     cx.notify();
   }
 
@@ -355,6 +375,14 @@ export class Office {
     if (k === "escape") {
       if (sheetOpen()) { closeSheet(); cx.stop_propagation(); return; }
       if (this.sel) { this.sel = null; cx.notify(); cx.stop_propagation(); }
+      return;
+    }
+    // The sheet is open: Enter gives the keyboard to its agent (the Terminal tab, its text box or
+    // its keys), so you can answer it without reaching for the mouse.
+    if (k === "enter" && sheetOpen()) {
+      cx.stop_propagation();
+      if (!isBuild(mode())) setMode("build");
+      setShared("lens.focusAgent", Date.now());
       return;
     }
     if (!officeKeys().show) return;
@@ -458,14 +486,9 @@ export class Office {
     const seated = seatPeople(sp.map((s) => ({ zone: s.id, list: lists.get(s.id) ?? [] })));
     const colors = assignSpaceColors(sp);
     const now = Date.now();
+    noteStatuses(ag, now);
     const faces = {};
-    for (const a of ag) {
-      if (this.lastStatus[a.address] === "working" && a.status !== "working") this.finished[a.address] = now;
-      if (a.status === "working") delete this.finished[a.address];
-      this.lastStatus[a.address] = a.status;
-      const on = zoneOf(a)?.machine ?? null;
-      faces[a.address] = expressionOf(a, { ...(this.mood[a.address] ?? {}), limits: isClaude(a) ? limits(on) : null, finishedAt: this.finished[a.address], now });
-    }
+    for (const a of ag) faces[a.address] = faceOf(a, now);
     this.moves(faces, cx);
     const open = sheetOpen();
     const focusedAgent = ag.find((a) => a.focused)?.address ?? null;

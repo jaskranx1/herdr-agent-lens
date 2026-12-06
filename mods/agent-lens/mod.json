@@ -3,43 +3,27 @@
   "title": "Agent Lens",
   "palette": [
     {
-      "title": "Agent Lens: Build mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "live"
-      },
-      "words": "agent session composer terminal",
+      "title": "Agent Lens: Terminal",
+      "command": "agent-lens.mode-build",
+      "words": "build agent session composer terminal sheet",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Understand mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "understand"
-      },
-      "words": "explain learn",
+      "title": "Agent Lens: Understand",
+      "command": "agent-lens.mode-understand",
+      "words": "explain learn files sheet",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Changes mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "review"
-      },
-      "words": "diff review git",
+      "title": "Agent Lens: Changed files (Git panel)",
+      "command": "agent-lens.changed-files",
+      "words": "changes diff review git merge",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Activity mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "activity"
-      },
-      "words": "timeline history",
+      "title": "Agent Lens: Activity",
+      "command": "agent-lens.mode-activity",
+      "words": "timeline history sheet",
       "group": "Agent Lens"
     },
     {
