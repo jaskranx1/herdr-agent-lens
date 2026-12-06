@@ -133,12 +133,7 @@
               },
               "min": 320,
               "resizable": false,
-              "background": "chrome",
               "radius": 16,
-              "border": {
-                "width": 1,
-                "color": "border"
-              },
               "children": [
                 {
                   "id": "office-view",
@@ -157,19 +152,6 @@
               "type": "column",
               "resizable": false,
               "children": [
-                {
-                  "id": "sheet-head",
-                  "type": "block",
-                  "size": {
-                    "px": 60
-                  },
-                  "content": {
-                    "mod": "agent-lens",
-                    "props": {
-                      "role": "sheethead"
-                    }
-                  }
-                },
                 {
                   "id": "modebar",
                   "type": "block",

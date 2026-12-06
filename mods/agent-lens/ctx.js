@@ -1,6 +1,6 @@
 // Where the person is working now: the shown space and tab, its agent and folder.
 
-import { spaces, panes, agents, layout, run, shared, setShared, hc, window } from "herdr";
+import { spaces, panes, agents, layout, run, shared, setShared, hc, window, openOverlay, closeOverlay } from "herdr";
 import { agentKind, panelOpen as agentPanelOpen } from "./agents.js";
 import { find } from "./kit.js";
 import { sheetOpen } from "./visibility.js";
@@ -95,6 +95,8 @@ let switching = null; // { want, at }: a switch already asked for, so redraws do
  *  mode bar's render (it redraws on every agent, focus and layout change) and a slow timer. */
 export function syncBuild(cx) {
   const now = mode();
+  // The agent window follows too (after this frame: it may open again, not while drawing).
+  if (POP && officeShown()) cx.timer.after(0, () => { try { syncPopup(); } catch {} });
   if (!isBuild(now)) return;
   const ctx = activeContext();
   const want = buildChild(ctx);
@@ -104,46 +106,49 @@ export function syncBuild(cx) {
   const pane = focusedTerminal(ctx)?.pane ?? null;
   cx.spawn(async () => {
     run("layout.select", { stack: "workbench", child: want });
-    // The real terminal takes the keyboard (the rich view's composer had it).
-    if (want === "build" && pane) run("pane.focus", { pane });
+    // The real terminal takes the keyboard (the rich view's composer had it). In the office the
+    // agent window shows it instead (syncPopup, above).
+    if (!officeShown() && want === "build" && pane) run("pane.focus", { pane });
   });
 }
 
-/** Shows a view in the workbench. Beside the office that's the agent sheet: it opens too. */
+/** Shows a view in the workbench. In the office that's the agent window: it opens too. */
 export function setMode(id) {
   if (!MODES.some((m) => m.id === id)) return;
   const was = mode();
   const opening = officeShown() && !sheetOpen();
-  // Changes remembers where it came from: its ✕ and Esc go back there (and close the sheet
-  // again if it opened just for Changes).
+  // Changes remembers where it came from: its ✕ and Esc go back there (and close the agent
+  // window again if it opened just for Changes).
   if (id === "review" && was !== "review") setShared("lens.back", { mode: isBuild(was) ? "build" : was, close: opening });
   // So does the Editor, once its last file closes.
   if (id === "editor" && was !== "editor") setShared("lens.editorBack", { mode: isBuild(was) ? "build" : was === "review" ? (shared("lens.back")?.mode ?? "build") : was, close: opening });
   selectMode(id);
-  if (opening) run("layout.show", { id: "workbench-col" });
 }
 
 function selectMode(id) {
   const child = id === "build" ? buildChild() : id;
   run("layout.select", { stack: "workbench", child });
-  if (child === "build") { const p = focusedTerminal(activeContext()); if (p) run("pane.focus", { pane: p.pane }); }
   setShared("lens.mode", id);
+  // In the office the agent window shows the view (and opens for it). Its terminal takes the
+  // keyboard only when asked (Enter in the office): the office keeps it, as it did.
+  if (officeShown()) { openPopup(id); return; }
+  if (child === "build") { const p = focusedTerminal(activeContext()); if (p) run("pane.focus", { pane: p.pane }); }
 }
 
 /** The Editor's last file closed: back to the view it was opened from. */
 export function closeEditor() {
   if (mode() !== "editor") return;
   const back = shared("lens.editorBack") ?? {};
+  if (back.close && officeShown()) { closePopup(); run("layout.select", { stack: "workbench", child: buildChild() }); return; }
   selectMode(back.mode && back.mode !== "editor" && back.mode !== "review" ? back.mode : "build");
-  if (back.close && officeShown()) hideSheet();
 }
 
 /** Leaves Changes for the view it was opened from. */
 export function closeChanges() {
   if (mode() !== "review") return;
   const back = shared("lens.back") ?? {};
+  if (back.close && officeShown()) { closePopup(); run("layout.select", { stack: "workbench", child: buildChild() }); return; }
   selectMode(back.mode && back.mode !== "review" ? back.mode : "build");
-  if (back.close && officeShown()) hideSheet();
 }
 
 
@@ -190,9 +195,9 @@ export const level = () => shared("lens.level") ?? "intermediate";
 export const setLevel = (l) => setShared("lens.level", l);
 
 // ── Office or classic view (office.js) ───────────────────────────────────────────────────────
-// Office: the pixel office in place of the sidebar, with the agent sheet (`workbench-col`: Build,
-// Understand, Activity) beside it while an agent is open. Classic: the sidebar and the workbench,
-// as before the office. Each is a set of layout nodes shown or hidden, remembered by Herdr.
+// Office: the pixel office across the whole window in place of the sidebar and the workbench;
+// an agent opens in the agent window over it. Classic: the sidebar and the workbench, as before
+// the office. Each is a set of layout nodes shown or hidden, remembered by Herdr.
 
 export const officeShown = () => {
   const o = find(layout(), "office");
@@ -201,32 +206,126 @@ export const officeShown = () => {
 
 export function setView(view) {
   if (view === "classic") {
+    closePopup();
     run("layout.show", { id: "sidebar" });
     run("layout.show", { id: "workbench-col" });
     run("layout.hide", { id: "office" });
-    run("layout.hide", { id: "sheet-head" });
   } else {
     run("layout.show", { id: "office" });
-    run("layout.show", { id: "sheet-head" });
+    run("layout.hide", { id: "workbench-col" });
     run("layout.hide", { id: "sidebar" });
   }
   setShared("lens.view", view);
 }
 
-/** Closes the agent sheet beside the office; the office takes the keyboard back. Changes, if it
- *  was showing, gives way to the view it came from (it opens again from the Git panel). */
-export function closeSheet() {
-  if (!officeShown()) return;
-  if (mode() === "review") selectMode(shared("lens.back")?.mode ?? "build");
-  hideSheet();
+// ── The agent window (the office view) ───────────────────────────────────────────────────────
+// An agent opens in a window over the office: a Herdr window overlay holding its own small
+// layout: the agent's head (sheet.js: portrait, name, state, actions, ✕; the window is dragged
+// by it), the mode bar, and the view the mode picks: the rich view or the agent's real terminal,
+// Understand, Activity, Changes or the Editor. Layout commands can't reach a window's nodes, so
+// another view opens the window again under the same key: it stays where it was dropped. One
+// window at a time; `lens.popup` ({gen}) says it's open, so every view redraws when it changes.
+
+const POP_KEY = "agent-lens.agent";
+const POP_SIZE = { width: 0.66, height: 0.86 }; // shares of Herdr's window
+let POP = null; // { gen, key, id }: the open window, what its body shows, its overlay id
+let CLOSED_AT = 0; // when closePopup last closed a window by its id
+
+export const popupOpen = () => Boolean(shared("lens.popup"));
+
+/** The window's body for mode `m`: for Terminal, the rich view of an agent (its real terminal
+ *  while a picker shows there, or for a shell); otherwise that view. `a`: the agent, if known
+ *  before the focus has moved to it. `rich`: an agent is starting, show its rich view. */
+function popBody(m, a = null, rich = false) {
+  if (m === "build" || m === "live") {
+    const ctx = activeContext();
+    const agent = a ?? ctx.agent;
+    const address = agent?.address ?? focusedTerminal(ctx)?.terminal ?? null;
+    const raw = !rich && (agent ? RAW.has(agent.address) : buildChild(ctx) === "build");
+    if (raw && address) return { id: "pop-build", type: "block", background: "background", content: { terminal: address } };
+    return { id: "pop-live", type: "block", background: "background", content: { mod: "agent-lens", props: { role: "live", popup: true } } };
+  }
+  return { id: `pop-${m}`, type: "block", background: "canvas", content: { mod: "agent-lens", props: { role: m, popup: true } } };
 }
 
-function hideSheet() {
-  run("layout.hide", { id: "workbench-col" });
+function popLayout(body, gen) {
+  return { type: "column", children: [
+    { id: "pop-head", type: "block", size: { px: 60 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
+    { id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } },
+    { ...body, size: { weight: 1 } },
+  ] };
+}
+
+/** Opens the agent window on view `m` (or shows `m` in it). */
+export function openPopup(m = mode(), a = null, { rich = false } = {}) {
+  const body = popBody(m, a, rich);
+  const key = JSON.stringify(body.content);
+  if (POP && POP.key === key && popupOpen()) return;
+  const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
+  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen) });
+  POP = { gen, key, id };
+  setShared("lens.popup", { gen });
+}
+
+/** The window's head says which overlay it's in (sure even after the window was replaced). After
+ *  a reload the module has forgotten the window, not Herdr: its head says it's still open. */
+export function notePopup(gen, id) {
+  if (!gen || !id) return;
+  if (POP && POP.gen === gen) { POP.id = id; return; }
+  if (POP && POP.gen > gen) return;
+  POP = { gen, key: null, id };
+  if ((shared("lens.popup")?.gen ?? null) !== gen) setShared("lens.popup", { gen });
+}
+
+/** The window went (its ✕, its terminal ended, a layout switch): forget it, unless a newer one
+ *  replaced it. The office takes the keyboard back. */
+export function popupGone(gen) {
+  if (POP?.gen === gen) POP = null;
+  if ((shared("lens.popup")?.gen ?? null) !== gen) return;
+  setShared("lens.popup", null);
   setShared("lens.officeFocus", Date.now());
 }
 
-/** Beside the office, Esc in the sheet's Understand, Activity and Changes views closes the sheet
+/** Closes the agent window (`own`: its id, from inside it); the office takes the keyboard back. */
+export function closePopup(own = null) {
+  const id = own ?? POP?.id;
+  if (!id && !popupOpen()) return;
+  POP = null;
+  setShared("lens.popup", null);
+  if (id) { CLOSED_AT = Date.now(); closeOverlay(id); }
+  setShared("lens.officeFocus", Date.now());
+}
+
+/** closePopup has just closed the window itself (its head needn't). */
+export const popupJustClosed = () => Date.now() - CLOSED_AT < 1500;
+
+/** A window state no window answers for (Herdr closed it while the mod was reloading) is
+ *  forgotten: the office opens it again on the next click, in the same spot. */
+export function forgetStalePopup() {
+  if (!POP && popupOpen()) setShared("lens.popup", null);
+}
+
+/** Keeps the window's view right as Terminal switches between the rich view and the real
+ *  terminal, and as the agent in focus changes under a terminal. Called with syncBuild. */
+export function syncPopup() {
+  if (!POP || !popupOpen() || !officeShown()) return;
+  const key = JSON.stringify(popBody(mode()).content);
+  if (POP.key === null) { POP.key = key; return; } // known again after a reload: keep it as it is
+  if (key !== POP.key) openPopup(mode());
+}
+
+/** Closes the agent window (the office's Esc, the window's ✕). Changes, if it was showing,
+ *  gives way to the view it came from (it opens again from the Git panel). */
+export function closeSheet(own = null) {
+  if (!officeShown() && !own) return;
+  if (mode() === "review") {
+    const back = shared("lens.back")?.mode ?? "build";
+    run("layout.select", { stack: "workbench", child: back === "build" ? buildChild() : back });
+  }
+  closePopup(own);
+}
+
+/** In the agent window, Esc in its Understand, Activity and Changes views closes the window
  *  (Changes: back to where it came from). The view takes the keyboard when it comes up and when
  *  its empty parts are clicked; a text box keeps its own Esc. Not in the Terminal: there Esc is
  *  the agent's own key (it stops what the agent is doing). `owner.sheetFocus`: a focus handle. */

@@ -1,12 +1,14 @@
-// Agent Lens office: a top-down pixel office in place of the sidebar and the main view. Each
-// project is a team zone (its desks, and a sign with its name and status dot); each agent is a
-// developer at a desk: a name of their own (store.js), the agent's logo on the back of the
-// monitor and a face that says how it's doing (mood.js expressionOf). Free desks start agents.
-// Clicking a developer opens the agent sheet beside the office (Build, Understand, Activity).
+// Agent Lens office: one pixel office at night, across the window, in place of the sidebar and the
+// workbench. A plank floor runs under everything below a back wall with windows on the city; each
+// project is a team of desks on it (a sign with its name and status, its desks, props in the
+// gaps); each agent is a developer at a desk: a name of their own (store.js), the agent's logo on
+// the back of the monitor, a face that says how it's doing (mood.js expressionOf), and a name card
+// under the desk. Free desks (their lamp off) start agents. Clicking a developer opens the agent
+// window over the office (ctx.js openPopup: Terminal, Understand, Activity).
 //
-// The art is original, drawn pixel by pixel by extras/office-art.py (office/*.png, shown at 3 px
+// The art is original, drawn pixel by pixel by extras/office-art.py (office/*.png, shown at 2 px
 // per art pixel). Motion: none in Lite mode; otherwise one short move when a face changes, never
-// a loop.
+// a loop. Nothing blinks.
 //
 // Roles: "office" (the view); overlays opened from it: { officeMenu }, { officeNew },
 // { officeRename } (props).
@@ -22,16 +24,43 @@ import { expressionOf } from "./mood.js";
 import { seatPeople, personOf, renamePerson, reserveSeat } from "./store.js";
 import { MARK, assignSpaceColors } from "./projects.js";
 import { boundKey, liteSwitch } from "./chrome.js";
-import { setView, closeSheet, setMode, mode, isBuild } from "./ctx.js";
+import { setView, closeSheet, setMode, mode, isBuild, openPopup, forgetStalePopup, rawFor, activeContext, syncBuild } from "./ctx.js";
 import { canStop, canRestart, canStartAgent, sheetOpen, officeKeys } from "./visibility.js";
 
-const PX = 3; // logical pixels per art pixel
-const SPRITE_W = 32 * PX;
-const SPRITE_H = 30 * PX;
-const CELL_W = 116;
-const CELL_H = 156;
-const GAP = 8;
-const PAD = 14;
+const PX = 2;                // logical pixels per art pixel (sizes below are multiples: pixels line up)
+const SPRITE_W = 64 * PX;    // a workstation: chair, developer and desk share this box
+const SPRITE_H = 56 * PX;
+const CELL_W = 148;
+const CELL_TOP = 4;          // where the workstation starts in its cell; its name card sits below it
+const CARD_H = 40;
+const CELL_H = CELL_TOP + SPRITE_H + 4 + CARD_H + 6;
+const GAP = 10;              // between desks
+const MARGIN = 28;           // the office's sides
+const TEAM_GAP_X = 56;       // between teams side by side
+const TEAM_GAP_Y = 34;       // between rows of teams
+const SIGN_H = 40;           // a team's sign, above its desks
+const WALL_H = 44 * PX;      // the back wall along the office's top (office/wall-0.png, wall-1.png)
+const WALL_W = 240 * PX;
+const FLOOR_W = 240 * PX;    // one floor tile (office/floor.png), repeated under everything
+const FLOOR_H = 192 * PX;
+const FLOOR_BG = "#3e261a";  // the planks' color, under the tiles while they load
+const BAR_ROOM = 76;         // below the last team: the floating bar's room
+// On the monitor's back (extras/office-art.py PLATE): where the agent's logo goes.
+const PLATE = { left: 28 * PX, top: 32 * PX, w: 8 * PX, h: 6 * PX };
+// Props for a team's free cells: [sprite, art width, art height]; the wide ones take two cells.
+const PROPS = [["shelf", 38, 58], ["plant", 34, 52], ["rack", 26, 58], ["whiteboard", 46, 56], ["lamp", 22, 58]];
+const WIDE = [["meeting", 120, 56], ["sofa", 120, 56]];
+// The office's other areas, each once: a lounge, a kitchen, a library, a meeting corner. They
+// stand in the floor a row of teams leaves free on its right, then in a row of their own under
+// the teams (as far as the office shows: they never make it scroll).
+const CORNERS = [
+  [["plant", 34, 52], ["sofa", 120, 56]],
+  [["coffee", 40, 52], ["cooler", 20, 50]],
+  [["shelf", 38, 58], ["lamp", 22, 58], ["shelf", 38, 58]],
+  [["whiteboard", 46, 56], ["meeting", 120, 56]],
+];
+// Name cards, signs and the office's own bar: dark, rounded, a hairline (the look of its labels).
+const CARD = "#0c0b09";
 const FRAME_MS = 70;
 const sprite = (name) => `${ROOT}/office/${name}.png`;
 
@@ -47,8 +76,8 @@ const MOVES = {
 
 export const TONES = (c) => ({ working: c.working, warning: c.warning, error: c.error, done: c.done, idle: c.fg3 });
 
-// What the faces go by besides an agent's status, shared by the office and the agent sheet's
-// header (sheet.js): module scope is shared by every Agent Lens view.
+// What the faces go by besides an agent's status, shared by the office and the agent window's
+// head (sheet.js): module scope is shared by every Agent Lens view.
 export const MOOD = {}; // address -> readMood() (Claude Code logs)
 const FINISHED = {};  // address -> when it was seen to stop working
 const LAST = {};      // address -> its status at the last look
@@ -85,12 +114,18 @@ export const zoneOf = (a) => {
 const tabOf = (a) => spaces().flatMap((s) => s.tabs ?? []).find((t) => t.id === a.tab) ?? null;
 export const zoneName = (s) => (s?.name === "~" ? "Home" : s?.name ?? "");
 
-// ── Actions (the desk menu, the keyboard and the agent sheet share them) ─────────────────────
+// ── Actions (the desk menu, the keyboard and the agent window share them) ────────────────────
 
-/** Shows the agent: its tab comes forward and the sheet beside the office opens on it. */
+/** Shows the agent: its tab comes forward and the agent window opens on it (ctx.js), on the view
+ *  it showed last; on Terminal when it opens on Changes or the Editor, which were for a file. */
 export function openAgent(a) {
   run("pane.focus", { pane: a.pane });
-  if (!sheetOpen()) run("layout.show", { id: "workbench-col" });
+  let m = mode();
+  if (!sheetOpen() && (m === "review" || m === "editor")) {
+    m = "build";
+    run("layout.select", { stack: "workbench", child: rawFor(a.address) ? "build" : "live" });
+  }
+  openPopup(m, a);
 }
 
 /** Stops what the agent is doing: Esc in it, its own interrupt (a question it asked is declined). */
@@ -168,6 +203,7 @@ export class Office {
     try { this.focus = cx.focus_handle(); } catch { this.focus = null; }
     this.scroll = ScrollHandle.new();
     this.width = 0;
+    this.height = 0;
     this.sel = null;        // the keyboard's desk: "a:<address>" or "f:<zone>:<seat>"
     this.order = [];        // desks in reading order, from the last draw
     this.prev = null;       // address -> face at the last draw (null before the first)
@@ -176,6 +212,10 @@ export class Office {
     this.focusAsk = shared("lens.officeFocus") ?? 0;
     this.loading = false;
     if (checking()) return;
+    // The agent opens in a window now: a window state from before a restart goes, and so does a
+    // sheet left open beside the office by an older version.
+    forgetStalePopup();
+    if (this.shown()) { const wc = find(layout(), "workbench-col"); if (wc && !wc.hidden) run("layout.hide", { id: "workbench-col" }); }
     this.loadMoods(cx);
     let tick = 0;
     cx.timer.every(20000, (cx) => { if (window()?.visible !== false && this.shown() && !skipTick(++tick)) this.loadMoods(cx); });
@@ -210,7 +250,7 @@ export class Office {
       } finally {
         this.loading = false;
       }
-      if (changed) { cx.notify(); setShared("lens.moods", Date.now()); } // the sheet's header too
+      if (changed) { cx.notify(); setShared("lens.moods", Date.now()); } // the agent window's head too
     });
   }
 
@@ -250,10 +290,20 @@ export class Office {
   }
 
   // ── Layout ─────────────────────────────────────────────────────────────────────────────────
+  /** Desks a team's row fits in the office's width (at most 4). */
+  maxCols() {
+    const inner = (this.width || 900) - 2 * MARGIN;
+    return Math.max(1, Math.min(4, Math.floor((inner + GAP) / (CELL_W + GAP))));
+  }
+
   colsFor(n) {
-    const inner = (this.width || 900) - 32;
-    const most = Math.max(1, Math.floor((inner - 2 * PAD + GAP) / (CELL_W + GAP)));
-    return Math.max(1, Math.min(n, most, 4));
+    return Math.min(n, this.maxCols());
+  }
+
+  /** A name card under a desk: the look of every label in the office. `ring`: its border. */
+  card(c, ring, kids) {
+    return h_flex().mt(4).max_w(CELL_W - 2).min_w(0).h(CARD_H).pl(9).pr(10).gap(8).flex_none().items_center().rounded(10)
+      .bg(A(CARD, 0.86)).border(1).border_color(ring).children(kids);
   }
 
   person(c, a, p, f, zone, o) {
@@ -267,61 +317,74 @@ export class Office {
       .child(image(sprite(`chair-${o.chair}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
       .child(image(sprite(`dev-${p.look}-${f.face}`)).absolute().left(m.dx ?? 0).top(m.dy ?? 0).w(SPRITE_W).h(SPRITE_H).when(m.o != null, (e) => e.opacity(m.o)))
       .child(image(sprite(`desk-${o.desk}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
-      // The agent's logo on the back of the monitor (art x 12..19, y 14..18).
-      .child(div().absolute().left(40).top(42).size(15).flex().items_center().justify_center().child(agentGlyph(c, a.program, 14)))
-      .when(Boolean(bubble), (e) => e.child(image(sprite(bubble)).absolute().left(60).top(-14 + (m.by ?? 0))
-        .w(bubble === "zzz" ? 36 : 39).h(33).when(m.bo != null, (x) => x.opacity(m.bo))));
+      // The agent's logo on the back of the monitor.
+      .child(div().absolute().left(PLATE.left).top(PLATE.top).w(PLATE.w).h(PLATE.h).flex().items_center().justify_center().child(agentGlyph(c, a.program, 12)))
+      .when(Boolean(bubble), (e) => e.child(image(sprite(bubble)).absolute().left(80).top(-4 + (m.by ?? 0))
+        .w(bubble === "zzz" ? 32 : 36).h(30).when(m.bo != null, (x) => x.opacity(m.bo))));
     const tip = `${p.name} · ${a.program?.name ?? "Agent"} in ${zoneName(zone)}\n${f.label}: ${f.detail}\nClick to open · right-click for more`;
-    return v_flex().id(`desk-${a.address}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(14).rounded(12)
-      .border(1).border_color(selected ? A(c.secondary, 0.75) : A(c.bg, 0))
-      .when(isOpen, (e) => e.bg(c.selected))
-      .when(!isOpen, (e) => e.hover((s) => s.bg(c.w(0.035))).active((s) => s.bg(c.w(0.06))))
+    // The card: the agent's logo, "Riya · project", and how they're doing. Its border marks the
+    // agent the window shows (teal) and the keyboard's desk.
+    const ring = isOpen ? A(c.secondary, 0.9) : selected ? A(c.secondary, 0.55) : c.w(0.1);
+    const label = this.card(c, ring, [
+      agentGlyph(c, a.program, 15),
+      v_flex().min_w(0).gap(1)
+        .child(h_flex().min_w(0).gap(4).items_baseline()
+          .child(div().flex_none().max_w(74).truncate().text_size(12.5).font_weight(600).text_color(c.fg).child(p.name))
+          .child(div().flex_none().text_size(11).text_color(A(c.fg3, 0.6)).child("·"))
+          .child(div().min_w(0).truncate().text_size(11.5).text_color(c.fg3).child(zoneName(zone))))
+        .child(h_flex().min_w(0).gap(5).items_center()
+          .child(dot(tone))
+          .child(div().min_w(0).truncate().text_size(11.5).text_color(tone).child(f.label))),
+    ]);
+    return v_flex().id(`desk-${a.address}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
+      .hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
       .cursor_pointer()
       .tooltip(tip)
       .on_click((_e, cx) => { this.sel = key; this.open(a, cx); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.sel = key; agentMenu(a); cx.notify(); })
       .child(box)
-      .child(h_flex().mt(7).max_w(CELL_W - 8).gap(4).items_baseline().justify_center()
-        .child(div().flex_none().max_w(64).truncate().text_size(12.5).font_weight(500).text_color(c.fg).child(p.name))
-        .child(div().flex_none().text_size(11.5).text_color(A(c.fg3, 0.6)).child("·"))
-        .child(div().min_w(0).truncate().text_size(11.5).text_color(c.fg3).child(zoneName(zone))))
-      .child(h_flex().mt(3).max_w(CELL_W - 8).gap(5).items_center()
-        .child(dot(tone))
-        .child(div().truncate().text_size(11.5).text_color(tone).child(f.label)));
+      .child(label);
   }
 
   freeDesk(c, zone, seat, o) {
     const key = `f:${zone.id}:${seat}`;
     const selected = this.sel === key;
     const can = canStartAgent(zone);
-    return v_flex().id(`free-${zone.id}-${seat}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(14).rounded(12)
-      .border(1).border_color(selected ? A(c.secondary, 0.75) : A(c.bg, 0))
+    // An empty chair, the lamp off and the screen dark; a + over the monitor starts an agent here.
+    return v_flex().id(`free-${zone.id}-${seat}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
       .tooltip(can.disabled ? can.why : `Start an agent at this desk in ${zoneName(zone)}`)
-      .when(!can.disabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.035))).active((s) => s.bg(c.w(0.06)))
+      .when(!can.disabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
         .on_click((_e, cx) => { this.sel = key; newAgentIn(zone, seat); cx.notify(); }))
       .child(div().relative().w(SPRITE_W).h(SPRITE_H).flex_none()
         .child(image(sprite(`chair-${o.chair}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
-        .child(image(sprite(`desk-${o.desk}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
-        .when(!can.disabled, (e) => e.child(div().absolute().left(34).top(9).size(28).rounded_full().flex().items_center().justify_center()
-          .bg(selected ? c.solid : A(c.bg, 0.8)).border(1).border_color(selected ? c.solid : c.w(0.16))
+        .child(image(sprite(`desk-${o.desk}-off`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
+        .when(!can.disabled, (e) => e.child(div().absolute().left(50).top(56).size(28).rounded_full().flex().items_center().justify_center()
+          .bg(selected ? c.solid : A(CARD, 0.85)).border(1).border_color(selected ? c.solid : c.w(0.2))
           .text_color(selected ? c.solidFg : c.fg2)
           .child(ic("plus", 15)))))
-      .child(div().mt(7).text_size(12).text_color(c.fg3).child("Free desk"))
-      .child(div().mt(3).text_size(11.5).text_color(A(c.fg3, 0.7)).child(can.disabled ? "Machine away" : "Start an agent"));
+      .child(this.card(c, selected ? A(c.secondary, 0.55) : c.w(0.07), [
+        div().size(15).flex_none().rounded_full().border(1).border_color(c.w(0.18)),
+        v_flex().min_w(0).gap(1)
+          .child(div().truncate().text_size(12.5).font_weight(500).text_color(c.fg2).child("Free desk"))
+          .child(div().truncate().text_size(11.5).text_color(A(c.fg3, 0.8)).child(can.disabled ? "Machine away" : "Start an agent")),
+      ]));
   }
 
-  decor(i) {
-    const [name, w, h] = [["plant", 16, 24], ["cooler", 12, 26], ["shelf", 22, 26]][i % 3];
-    return v_flex().w(CELL_W).h(CELL_H).flex_none().items_center().pt(14)
-      .child(div().h(SPRITE_H).flex().items_end().child(image(sprite(name)).w(w * PX).h(h * PX)));
+  /** A prop standing on the floor (its base in line with the desks'). `span`: cells it takes. */
+  prop([name, w, h], span = 1) {
+    const base = CELL_TOP + SPRITE_H;
+    return v_flex().w(span * CELL_W + (span - 1) * GAP).h(CELL_H).flex_none().items_center().justify_end().pb(CELL_H - base)
+      .child(image(sprite(name)).w(w * PX).h(h * PX).flex_none());
   }
 
+  /** One project's team: its sign, then its desks (a free one always) and props in the gaps.
+   *  Returns { el, w, h } for the office to place. */
   zone(c, s, zi, list, seated, faces, colors, o) {
     const people = list.map((a) => ({ a, p: seated[a.address] })).filter((x) => x.p);
     const top = people.reduce((m, x) => Math.max(m, x.p.seat), -1);
     const total = people.length ? top + 2 : 1; // always one free desk
     const bySeat = new Map(people.map((x) => [x.p.seat, x]));
-    const cols = this.colsFor(total + 1);
+    const cols = this.colsFor(total + 1); // room for a prop beside a small team
     const color = colors[s.id];
     const chair = MARK[color] ? color : "plain";
     const cells = [];
@@ -331,37 +394,104 @@ export class Office {
       cells.push(x ? this.person(c, x.a, x.p, faces[x.a.address], s, { ...o, chair, desk }) : this.freeDesk(c, s, seat, { chair, desk }));
       this.order.push({ key: x ? `a:${x.a.address}` : `f:${s.id}:${seat}`, zone: zi, i: seat, cols, a: x?.a ?? null, s, seat });
     }
-    if (total % cols !== 0) cells.push(this.decor(zi));
-    const width = cols * CELL_W + (cols - 1) * GAP + 2 * PAD + 2; // + the 1px border each side
+    // The last row's free cells hold props: a meeting table or a sofa corner when two are free.
+    let free = total % cols === 0 ? 0 : cols - (total % cols);
+    if (free >= 2) { cells.push(this.prop(WIDE[zi % WIDE.length], 2)); free -= 2; }
+    for (let k = 0; k < free; k++) cells.push(this.prop(PROPS[(zi * 3 + k) % PROPS.length]));
+    const rows = Math.ceil(total / cols);
+    const w = cols * CELL_W + (cols - 1) * GAP;
+    const h = SIGN_H + rows * CELL_H + (rows - 1) * GAP;
     const st = s.status ? statusOf(c, s.status) : null;
     const can = canStartAgent(s);
     const fill = color ? (color.startsWith("#") ? color : MARK[color] ?? c.fg3) : c.fg3;
     const counts = people.length === 0 ? "No agents yet" : `${people.length} agent${people.length === 1 ? "" : "s"}`;
-    const sign = h_flex().id(`zone-sign-${s.id}`).h(48).flex_none().pl(PAD + 2).pr(8).gap(8).items_center()
-      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: s.id } } }); })
+    const narrow = cols <= 2; // a narrow team's sign shows the count as a number (the name needs the room)
+    // The team's sign: the project (its color, name, machine, branch) and, right, how many agents,
+    // the most urgent state, and + for a new agent. Dark cards on the floor; the project shown now
+    // has a teal edge.
+    const pill = (el, ring = c.w(0.09)) => el.h(32).px(11).gap(8).items_center().rounded(10).bg(A(CARD, 0.86)).border(1).border_color(ring);
+    const plate = pill(h_flex().min_w(0).flex_shrink_1().overflow_hidden(), s.active ? A(c.secondary, 0.6) : c.w(0.09))
       .child(div().size(10).flex_none().rounded(3).bg(fill))
-      .child(div().id(`zone-name-${s.id}`).min_w(0).truncate().text_size(13.5).font_weight(500).text_color(s.active ? c.fg : c.fg2)
+      .child(div().id(`zone-name-${s.id}`).min_w(0).flex_shrink(1).truncate().text_size(13.5).font_weight(500).text_color(s.active ? c.fg : c.fg2)
         .cursor_pointer().hover((x) => x.text_color(c.fg))
         .tooltip(s.active ? `${zoneName(s)} is the project shown now (right-click for its menu)` : `Show ${zoneName(s)}'s tabs (right-click for its menu)`)
         .on_click(() => run("space.select", { id: s.id }))
         .child(zoneName(s)))
-      .when(Boolean(s.machine), (e) => e.child(h_flex().flex_none().gap(4).items_center().text_size(11.5).text_color(c.fg3).child(ic("server", 12, c.fg3)).child(s.machine)))
-      .when(Boolean(s.branch), (e) => e.child(h_flex().min_w(0).gap(4).items_center().font_family(F.mono).text_size(11).text_color(c.fg3)
-        .child(ic("git-branch", 12, c.fg3)).child(div().min_w(0).truncate().child(s.branch))))
-      .child(div().flex_1())
-      .child(h_flex().id(`zone-status-${s.id}`).flex_none().gap(6).items_center().text_size(11.5).text_color(c.fg3)
-        .tooltip(st ? `Most urgent here: ${st.label}` : "No agent has reported a state here")
-        .child(dot(st?.color ?? A(c.fg3, 0.5), false, 7)).child(counts))
-      .child(iconButton(c, `zone-add-${s.id}`, "plus", can.disabled ? () => {} : () => newAgentIn(s), { label: can.disabled ? can.why : `New agent in ${zoneName(s)}`, size: 28, iconSize: 15 })
+      // Machine and branch give way first (shrink 8 to the name's 1): the name is the team's.
+      .when(Boolean(s.machine), (e) => e.child(h_flex().min_w(0).flex_shrink(8).gap(4).items_center().text_size(11.5).text_color(c.fg3)
+        .child(ic("server", 12, c.fg3)).child(div().min_w(0).truncate().child(s.machine))))
+      .when(Boolean(s.branch), (e) => e.child(h_flex().min_w(0).flex_shrink(8).gap(4).items_center().font_family(F.mono).text_size(11).text_color(c.fg3)
+        .child(ic("git-branch", 12, c.fg3)).child(div().min_w(0).truncate().child(s.branch))));
+    const status = pill(h_flex().flex_none().pr(4))
+      .child(h_flex().id(`zone-status-${s.id}`).flex_none().gap(6).items_center().text_size(11.5).text_color(c.fg2)
+        .tooltip(`${narrow ? `${counts}. ` : ""}${st ? `Most urgent here: ${st.label}` : "No agent has reported a state here"}`)
+        .child(dot(st?.color ?? A(c.fg3, 0.5), false, 7)).child(narrow ? String(people.length) : counts))
+      .child(iconButton(c, `zone-add-${s.id}`, "plus", can.disabled ? () => {} : () => newAgentIn(s), { label: can.disabled ? can.why : `New agent in ${zoneName(s)}`, size: 24, iconSize: 14 })
         .when(can.disabled, (e) => e.opacity(0.4)));
-    // Each team's room sits a step above the office floor (raised, not sunk in).
-    return v_flex().id(`zone-${s.id}`).w(width).flex_none().rounded(16).bg(A(c.raised, 0.55))
-      .border(1).border_color(s.active ? A(c.secondary, 0.3) : c.lineSoft)
+    const sign = h_flex().id(`zone-sign-${s.id}`).w_full().h(SIGN_H).flex_none().pb(8).gap(8).items_center()
+      .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: s.id } } }); })
+      .child(plate).child(div().flex_1()).child(status);
+    const el = v_flex().id(`zone-${s.id}`).w(w).h(h).flex_none()
       .child(sign)
-      .child(h_flex().flex_wrap().gap(GAP).px(PAD).pb(PAD).children(cells));
+      .child(h_flex().w(w).flex_wrap().gap(GAP).children(cells));
+    return { el, w, h };
   }
 
-  // The sheet opens on the agent; the keyboard stays in the office (Esc closes the sheet, Enter
+  /** Places the teams on the floor: left to right, a new row when the next doesn't fit. Returns
+   *  their spots and the floor's height. */
+  place(teams) {
+    const W = this.width || 900;
+    let x = MARGIN, y = WALL_H + 22, rowH = 0;
+    const spots = [], rows = [];
+    for (const t of teams) {
+      if (x > MARGIN && x + t.w > W - MARGIN) { rows.push({ y, end: x - TEAM_GAP_X }); x = MARGIN; y += rowH + TEAM_GAP_Y; rowH = 0; }
+      spots.push({ x, y });
+      x += t.w + TEAM_GAP_X;
+      rowH = Math.max(rowH, t.h);
+    }
+    if (teams.length) rows.push({ y, end: x - TEAM_GAP_X });
+    return { spots, rows, height: y + rowH + BAR_ROOM };
+  }
+
+  /** The office's other areas (CORNERS), each once: beside rows of teams with room on their
+   *  right, then rows of their own under the last team. Art only: nothing to click. */
+  corners(rows, W, fromY, H) {
+    const out = [];
+    const width = (set) => set.reduce((n, [, w]) => n + w * PX, 0) + 16 * (set.length - 1);
+    const put = (set, x, base) => {
+      for (const [name, w, h] of set) {
+        out.push(image(sprite(name)).absolute().left(x).top(base - h * PX).w(w * PX).h(h * PX));
+        x += w * PX + 16;
+      }
+    };
+    const baseOf = (y) => y + SIGN_H + CELL_TOP + SPRITE_H; // where a row's first desks stand
+    let next = 0;
+    for (const r of rows) {
+      if (next >= CORNERS.length) break;
+      const left = r.end + TEAM_GAP_X, room = W - MARGIN - left, w = width(CORNERS[next]);
+      if (w > room) continue;
+      put(CORNERS[next++], left + Math.floor((room - w) / 2), baseOf(r.y));
+    }
+    const inner = W - 2 * MARGIN, rowH = SIGN_H + CELL_H;
+    for (let y = fromY + TEAM_GAP_Y; next < CORNERS.length && y + rowH <= H - BAR_ROOM + 24; y += rowH + TEAM_GAP_Y) {
+      const picked = [];
+      let used = 0;
+      while (next + picked.length < CORNERS.length) {
+        const w = width(CORNERS[next + picked.length]);
+        if (used + w + picked.length * 96 > inner) break;
+        used += w;
+        picked.push(CORNERS[next + picked.length]);
+      }
+      if (!picked.length) break;
+      next += picked.length;
+      const gap = Math.min(220, Math.floor((inner - used) / (picked.length + 1)));
+      let x = MARGIN + Math.floor((inner - used - gap * (picked.length - 1)) / 2);
+      for (const set of picked) { put(set, x, baseOf(y)); x += width(set) + gap; }
+    }
+    return out;
+  }
+
+  // The agent window opens on the agent; the keyboard stays in the office (Esc closes the window, Enter
   // hands the keyboard to the agent). A beat later: the pane's own focus comes first.
   open(a, cx) {
     openAgent(a);
@@ -377,12 +507,14 @@ export class Office {
       if (this.sel) { this.sel = null; cx.notify(); cx.stop_propagation(); }
       return;
     }
-    // The sheet is open: Enter gives the keyboard to its agent (the Terminal tab, its text box or
-    // its keys), so you can answer it without reaching for the mouse.
+    // The agent window is open: Enter gives the keyboard to its agent (the Terminal tab, its text
+    // box or its keys; its real terminal when that shows), so you can answer it without the mouse.
     if (k === "enter" && sheetOpen()) {
       cx.stop_propagation();
       if (!isBuild(mode())) setMode("build");
       setShared("lens.focusAgent", Date.now());
+      const a = activeContext().agent;
+      if (a && rawFor(a.address)) cx.timer.after(60, () => run("pane.focus", { terminal: a.address }));
       return;
     }
     if (!officeKeys().show) return;
@@ -422,32 +554,39 @@ export class Office {
     if ((k === "shift-f10" || k === "menu") && cur.a) { cx.stop_propagation(); agentMenu(cur.a); }
   }
 
+  /** A dark pill floating over the art: the office's own controls. */
+  pill(c, el) {
+    return el.h(40).px(8).gap(4).items_center().rounded(12).bg(A(CARD, 0.82)).border(1).border_color(c.w(0.08));
+  }
+
   head(c, all, faces) {
     const needs = all.filter((a) => faces[a.address]?.tone === "warning" && a.status === "blocked").length;
     const working = all.filter((a) => a.status === "working").length;
     const parts = [div().child(`${all.length} agent${all.length === 1 ? "" : "s"}`)];
     if (needs) parts.push(div().text_color(c.warning).child(`${needs} need${needs === 1 ? "s" : ""} you`));
     if (working) parts.push(div().child(`${working} working`));
-    return h_flex().h(52).flex_none().pl(18).pr(10).gap(10).items_center().border_b(1).border_color(c.lineSoft)
+    const narrow = this.width && this.width < 640;
+    const title = this.pill(c, h_flex().id("office-title").absolute().top(14).left(16).pl(10).pr(14).gap(10))
       .child(art("brandmark").size(22).flex_none())
       .child(div().flex_none().text_size(15).font_weight(600).text_color(c.fg).child("Office"))
       .child(h_flex().min_w(0).overflow_hidden().gap(6).text_size(12.5).text_color(c.fg3)
-        .children(parts.flatMap((x, i) => (i ? [div().text_color(A(c.fg3, 0.5)).child("·"), x] : [x]))))
-      .child(div().flex_1())
-      .child((this.width && this.width < 520
-        ? iconButton(c, "office-new-project", "folder-plus", () => run("space.new"), { label: "New project: open a folder, it gets its own zone", size: 30, iconSize: 15 })
-        : button(c, "office-new-project", "ghost", [ic("folder-plus", 14), "New project"], () => run("space.new")).tooltip("Open a folder as a new project: it gets its own zone")));
+        .children(parts.flatMap((x, i) => (i ? [div().text_color(A(c.fg3, 0.5)).child("·"), x] : [x]))));
+    const add = this.pill(c, h_flex().absolute().top(14).right(16))
+      .child(narrow
+        ? iconButton(c, "office-new-project", "folder-plus", () => run("space.new"), { label: "New project: open a folder, it gets its own team", size: 30, iconSize: 15 })
+        : button(c, "office-new-project", "ghost", [ic("folder-plus", 14), "New project"], () => run("space.new")).tooltip("Open a folder as a new project: it gets its own team of desks"));
+    return [title, add];
   }
 
   bar(c) {
     const settingsKey = boundKey("app.settings");
-    // A narrow office (the sheet open beside it) drops the "Machines" word and Lite mode's words
-    // (both stay in tooltips); narrower still, machine chips show only their icon and dot.
+    // Narrow, the "Machines" word and Lite mode's words go (both stay in tooltips); narrower
+    // still, machine chips show only their icon and dot.
     const w = this.width || 900;
     const ms = machines();
-    const compact = w < 640;
+    const compact = w < 760;
     const named = ms.reduce((n, m) => n + 52 + 7 * (m.name ?? "This computer").length, 0);
-    const iconsOnly = compact && named > w - 240;
+    const iconsOnly = compact && named > w - 300;
     const chip = (m) => {
       const ready = m.layout === "ready", loading = m.layout === "loading";
       const tone = ready ? c.success : loading ? c.warning : c.error;
@@ -460,14 +599,25 @@ export class Office {
         .when(!iconsOnly, (e) => e.child(div().max_w(140).truncate().child(name)))
         .child(dot(tone));
     };
-    return h_flex().id("office-bar").h(48).flex_none().px(10).gap(4).items_center().border_t(1).border_color(c.lineSoft)
-      .when(!compact, (e) => e.child(div().flex_none().pl(6).pr(4).text_size(12).text_color(c.fg3).child("Machines")))
+    const machinesPill = this.pill(c, h_flex().id("office-bar").absolute().bottom(14).left(16).max_w(Math.max(200, w - 330)))
+      .when(!compact, (e) => e.child(div().flex_none().pl(8).pr(4).text_size(12).text_color(c.fg3).child("Machines")))
       .child(h_flex().min_w(0).gap(2).items_center().overflow_hidden().children(ms.map(chip)))
-      .child(iconButton(c, "office-add-machine", "plus", () => run("mod.open", { name: "machine-add" }), { label: "Add machine", size: 28, iconSize: 14 }))
-      .child(div().flex_1())
+      .child(iconButton(c, "office-add-machine", "plus", () => run("mod.open", { name: "machine-add" }), { label: "Add machine", size: 28, iconSize: 14 }));
+    const tools = this.pill(c, h_flex().absolute().bottom(14).right(16))
       .child(liteSwitch(c, "office-lite", { compact }))
       .child(iconButton(c, "office-settings", "settings", () => run("app.settings"), { label: `Settings${settingsKey ? ` (${settingsKey})` : ""}`, size: 30, iconSize: 15 }))
       .child(iconButton(c, "office-classic", "panel-left", () => setView("classic"), { label: "Classic view: the sidebar with projects and agents, no office", size: 30, iconSize: 15 }));
+    return [machinesPill, tools];
+  }
+
+  /** The floor and the back wall, under everything: tiles across `w` x `h`. */
+  room(w, h) {
+    const tiles = [];
+    for (let x = 0, i = 0; x < w; x += WALL_W, i++) tiles.push(image(sprite(`wall-${i % 2}`)).absolute().left(x).top(0).w(WALL_W).h(WALL_H));
+    for (let y = WALL_H; y < h; y += FLOOR_H) {
+      for (let x = 0; x < w; x += FLOOR_W) tiles.push(image(sprite("floor")).absolute().left(x).top(y).w(FLOOR_W).h(FLOOR_H));
+    }
+    return tiles;
   }
 
   render(cx) {
@@ -476,7 +626,7 @@ export class Office {
     if (this.kind === "rename") return this.renderRename(cx);
     const c = C();
     if (!checking() && !this.shown()) return div().size_full();
-    // Closing the sheet from its ✕ hands the keyboard back to the office.
+    // Closing the agent window hands the keyboard back to the office.
     const ask = shared("lens.officeFocus") ?? 0;
     if (ask !== this.focusAsk) {
       this.focusAsk = ask;
@@ -491,30 +641,43 @@ export class Office {
     for (const a of ag) faces[a.address] = faceOf(a, now);
     this.moves(faces, cx);
     const open = sheetOpen();
+    // In the office the workbench is hidden: Terminal's rich view or real terminal, and the agent
+    // window's view with it, follow from here (ctx.js syncBuild, syncPopup).
+    if (!checking() && open) syncBuild(cx);
     const focusedAgent = ag.find((a) => a.focused)?.address ?? null;
     this.order = [];
-    const zones = sp.map((s, zi) => this.zone(c, s, zi, lists.get(s.id) ?? [], seated, faces, colors, { open, shown: focusedAgent }));
+    const teams = sp.map((s, zi) => this.zone(c, s, zi, lists.get(s.id) ?? [], seated, faces, colors, { open, shown: focusedAgent }));
     // agent.next / agent.prev / agent.select (keys.json) go in the office's order.
     const order = this.order.filter((x) => x.a).map((x) => x.a.address);
     if (!checking() && order.join() !== this.agentOrder) { this.agentOrder = order.join(); setAgentOrder(order); }
     if (this.sel && !this.order.some((x) => x.key === this.sel)) this.sel = null;
-    return v_flex().id("office").size_full().min_h(0).bg(c.side).rounded(15)
+    const W = Math.max(this.width || 900, 1);
+    const { spots, rows, height } = this.place(teams);
+    const H = Math.max(height, this.height || 0);
+    // One floor: the room's art, then the teams on it, all scrolling together; the office's own
+    // controls float over it.
+    const floorEl = div().relative().w(W).h(H).flex_none()
+      .children(this.room(W, H))
+      .children(this.corners(rows, W, sp.length ? height - BAR_ROOM : WALL_H + 22 + SIGN_H + CELL_H, H))
+      .children(teams.map((t, i) => t.el.absolute().left(spots[i].x).top(spots[i].y)))
+      .when(sp.length === 0, (e) => e.child(div().absolute().left(MARGIN).top(WALL_H + 24)
+        .child(this.pill(c, h_flex().px(14).text_size(13).text_color(c.fg2).child("No projects yet. Open a folder with New project.")))));
+    return div().id("office").relative().size_full().min_h(0).overflow_hidden().bg(FLOOR_BG).rounded(15)
       .when(Boolean(this.focus), (e) => e.track_focus(this.focus))
       .on_key_down((e, cx) => this.key(e, cx))
       .on_mouse_down("left", () => { try { this.focus?.focus(); } catch {} })
-      .child(this.head(c, ag, faces))
-      .child(h_flex().id("office-floor").flex_1().min_h(0).flex_wrap().content_start().items_start().gap(12).p(16)
-        .overflow_y_scrollbar().track_scroll(this.scroll)
+      .child(div().id("office-floor").size_full().overflow_y_scrollbar().track_scroll(this.scroll)
         .on_size_change((size, cx) => {
-          const w = size.width / (settings()?.zoom || 1);
-          if (Math.abs(w - this.width) >= 1) { this.width = w; cx.notify(); }
+          const z = settings()?.zoom || 1;
+          const w = size.width / z, h = size.height / z;
+          if (Math.abs(w - this.width) >= 1 || Math.abs(h - (this.height || 0)) >= 1) { this.width = w; this.height = h; cx.notify(); }
         })
-        .children(zones)
-        .when(sp.length === 0, (e) => e.child(div().p(24).text_size(13).text_color(c.fg3).child("No projects yet. Open a folder with New project."))))
-      .child(this.bar(c));
+        .child(floorEl))
+      .children(this.head(c, ag, faces))
+      .children(this.bar(c));
   }
 
-  // ── The desk menu (right-click, the menu key, or the sheet's "…") ────────────────────────────
+  // ── The desk menu (right-click or the menu key) ────────────────────────────────────────────
   renderMenu(_cx) {
     const c = C();
     const address = props()?.officeMenu?.address;
@@ -571,7 +734,9 @@ export class Office {
           .on_click(() => {
             reserveSeat({ zone: s.id, program: k.key, seat: this.want?.seat ?? null });
             run("tab.new", { space: s.id, argv: k.run });
-            run("layout.show", { id: "workbench-col" });
+            // The agent window opens on its rich view: the agent shows there once it's up.
+            run("layout.select", { stack: "workbench", child: "live" });
+            openPopup("build", null, { rich: true });
             close();
           }))
         .child(div().size(18).flex().items_center().justify_center().when(off, (e) => e.opacity(0.5)).child(agentGlyph(c, k, 16)))

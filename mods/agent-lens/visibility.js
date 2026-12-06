@@ -4,7 +4,7 @@
 // Each rule returns { show, disabled, why }: `show` false hides it; `disabled` true keeps it in
 // place but off; `why` says why it's off (or hidden, for tooltips nearby).
 
-import { machines, layout, home, knownAgents, checking } from "herdr";
+import { machines, layout, home, knownAgents, checking, shared } from "herdr";
 import { find } from "./kit.js";
 
 const rule = (show, disabled = false, why = null) => ({ show, disabled: show && disabled, why });
@@ -42,16 +42,13 @@ export function canStartAgent(space) {
   return m.ok ? rule(true) : rule(true, true, `Can't start an agent: ${m.why}`);
 }
 
-/** The agent sheet (the Build, Understand and Activity views beside the office) is open. */
-export const sheetOpen = () => {
-  const n = find(layout(), "workbench-col");
-  return Boolean(n && !n.hidden);
-};
+/** The agent window (the agent's Terminal, Understand and Activity over the office) is open. */
+export const sheetOpen = () => Boolean(shared("lens.popup"));
 
 /** The office's own keys (arrows, Enter, F2, the menu key) work only while nothing is open over
- *  it: with the agent sheet open the keyboard belongs to the agent (Esc still closes the sheet). */
+ *  it: with the agent window open Enter hands the keyboard to the agent, Esc closes the window. */
 export const officeKeys = () => (sheetOpen()
-  ? rule(false, false, "The agent sheet is open: Enter types to its agent, Esc closes it")
+  ? rule(false, false, "The agent window is open: Enter types to its agent, Esc closes it")
   : rule(true));
 
 // ── The Editor tab, ⌘P and ⌘⇧F (editor.js) ───────────────────────────────────────────────────

@@ -1,13 +1,13 @@
-// The agent sheet's header, beside the office (layout node `sheet-head`, shown only in the office
-// view). Who the agent is: the developer's portrait and name. How it's doing: the same face and
+// The agent window's head, over the office (ctx.js openPopup: its title bar, the window is dragged
+// by it). Who the agent is: the developer's portrait and name. How it's doing: the same face and
 // words as at their desk (office.js faceOf). Where: the project, its machine and the agent. Then
-// the desk menu's actions as buttons, and ✕ (Esc) back to the whole office.
+// the desk menu's actions as buttons, and ✕ (Esc in the office) back to the whole office.
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { checking, shared } from "herdr";
+import { checking, shared, closeOverlay } from "herdr";
 import { C, A, ROOT, ic, dot, agentGlyph, stop, iconButton } from "./kit.js";
-import { activeContext, officeShown, closeSheet } from "./ctx.js";
+import { activeContext, officeShown, closeSheet, notePopup, popupGone, popupJustClosed } from "./ctx.js";
 import { personOf } from "./store.js";
 import { MARK } from "./projects.js";
 import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent, renameAgent, closeAgent } from "./office.js";
@@ -21,16 +21,44 @@ function action(c, id, icon, label, why, off, onClick) {
 }
 
 export class SheetHead {
-  init(_p, _cx) {}
+  init(p, _cx) {
+    this.popup = p?.popup ?? null;     // the window's generation (ctx.js openPopup)
+    this.overlay = p?.overlay ?? null; // its overlay id
+    if (this.popup) notePopup(this.popup, this.overlay);
+  }
 
-  render(_cx) {
+  // The window went (its ✕, its agent's terminal ended, a layout switch, a newer one in its place).
+  async close() {
+    this.gone = true;
+    if (this.popup) popupGone(this.popup);
+  }
+
+  /** The app says no agent window is open (it was this one: it was seen as open): close it. */
+  closeIfDropped(cx) {
+    if (!this.popup || !this.overlay || checking()) return false;
+    const now = shared("lens.popup")?.gen ?? null;
+    if (now === this.popup) this.seen = true;
+    if (now !== null || !this.seen || this.closing || popupJustClosed()) return false;
+    this.closing = true;
+    cx.timer.after(0, () => { if (!this.gone) closeOverlay(this.overlay); });
+    return true;
+  }
+
+  /** ✕: closes this window (by its own id: sure even after a reload), back to the whole office. */
+  closeWindow() {
+    closeSheet(this.overlay);
+  }
+
+  render(cx) {
     const c = C();
+    if (this.closeIfDropped(cx)) return div().size_full();
     if (!checking() && !officeShown()) return div().size_full();
     const ctx = activeContext();
     const a = ctx.agent;
-    const close = iconButton(c, "sheet-close", "x", () => closeSheet(), { label: "Close (Esc): back to the whole office", size: 30, iconSize: 16 });
+    const close = iconButton(c, "sheet-close", "x", () => this.closeWindow(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 });
+    // Presses on the head's empty parts drag the window (its buttons stop theirs).
     const shell = (kids) => h_flex().id("sheet-head").size_full().pl(14).pr(10).gap(12).items_center()
-      .bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft).children(kids);
+      .bg(c.side).border_b(1).border_color(c.lineSoft).children(kids);
     if (!a) {
       return shell([
         div().size(40).flex_none().rounded(10).bg(c.w(0.04)).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)),
@@ -49,11 +77,11 @@ export class SheetHead {
     const tone = TONES(c)[f.tone] ?? c.fg3;
     const name = p?.name ?? a.program?.name ?? "Agent";
 
-    // The person, head and shoulders (office/portrait-*.png: 18×16 art pixels at 2 px each).
-    const face = div().id("sheet-portrait").size(40).flex_none().rounded(10).overflow_hidden().bg(c.w(0.05))
+    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each).
+    const face = div().id("sheet-portrait").size(48).flex_none().rounded(12).overflow_hidden().bg(c.w(0.05))
       .flex().items_end().justify_center()
       .tooltip(`${name}: ${f.label}. ${f.detail}`)
-      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(36).h(32).flex_none() : agentGlyph(c, a.program, 20));
+      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none() : agentGlyph(c, a.program, 20));
 
     const who = v_flex().flex_1().min_w(0).gap(3)
       .child(h_flex().min_w(0).gap(10).items_center()

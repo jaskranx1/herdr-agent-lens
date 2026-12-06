@@ -1,4 +1,4 @@
-// The Editor tab (role "editor", a view in the workbench: beside the office, in the agent sheet)
+// The Editor tab (role "editor", a view in the workbench: in the office, in the agent window)
 // and the file finder (role "finder", an overlay): ⌘P opens files by fuzzy name, ⌘⇧F searches
 // inside them and opens the editor at the line.
 //
@@ -50,7 +50,7 @@ function lineStart(text, line) {
   return at;
 }
 
-/** Opens a file in the Editor tab (at a line, if given): beside the office the sheet opens too. */
+/** Opens a file in the Editor tab (at a line, if given): in the office the agent window opens too. */
 export function openInEditor(root, rel, { on = null, line = null } = {}) {
   if (!rel) return;
   const path = join(root, rel);

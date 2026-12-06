@@ -58,8 +58,8 @@ export function modebar(view) {
     .border(1).border_color(c.line).bg(c.raised).text_color(c.fg).cursor_pointer().hover((s) => s.border_color(c.w(0.14))).active((s) => s.bg(c.w(0.03)))
     .tooltip("Back to the rich view of this agent").on_mouse_down("left", stop).on_click(() => backToRich(a.address))
     .child(ic("message-square-text", 14, c.fg3)).child("Rich view");
-  // Beside the office the sheet's own header (sheet.js) names the agent and its state: here only
-  // the branch and the rail's toggle.
+  // In the office the agent window's head (sheet.js) names the agent and its state: here only the
+  // branch and the rail's toggle.
   const office = officeShown();
   const status = a
     ? h_flex().ml_auto().min_w(0).gap(12).items_center().text_size(12)
@@ -75,7 +75,7 @@ export function modebar(view) {
         .when(!office, (x) => x.child(div().h(14).w(1).bg(c.line)))
         .child(branchChip(c, ctx.branch)))
       // The agent rail folded away (rail.js): the way back, unless the panel shows the same card.
-      .when(isBuild(now) && railFolded() && !panelOpen(), (e) => e
+      .when(isBuild(now) && railFolded() && !panelOpen() && !view.popup, (e) => e
         .child(iconButton(c, "lens-rail-show", "panel-right", () => foldRail(false), { label: "Show the agent beside the conversation", size: 28, iconSize: 15 })))
     : h_flex().ml_auto().gap(8).items_center().text_size(12).text_color(c.fg3)
       .child(ic("square-terminal", 13, c.fg3))
@@ -83,7 +83,7 @@ export function modebar(view) {
       .when(Boolean(ctx.branch), (e) => e.child(div().h(14).w(1).bg(c.line)).child(branchChip(c, ctx.branch)));
 
   // The top of the rounded workbench panel: its own corners follow the panel's (16 less the border).
-  // Beside the office the sheet's header sits above it and has the corners (and the ✕).
+  // In the office the agent window's head sits above it (the window's title bar, with the ✕).
   return h_flex().size_full().relative().pl(20).pr(20).gap(16).items_center()
     .bg(c.side).when(!office, (e) => e.rounded_t(15)).border_b(1).border_color(c.lineSoft)
     .child(switcher)

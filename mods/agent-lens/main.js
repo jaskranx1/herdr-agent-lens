@@ -4,7 +4,7 @@
 import { View, div } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { props, checking, shared, setShared, window, nextCommand, notify } from "herdr";
-import { C } from "./kit.js";
+import { C, stop } from "./kit.js";
 import { brand, footer, panelHead } from "./chrome.js";
 import { modebar } from "./modebar.js";
 import { syncBuild, syncRail, watchRaw, showPanel, setView, setMode, sheetKeys } from "./ctx.js";
@@ -34,11 +34,11 @@ const SIMPLE = {
 // Roles with their own state (init/render/close), one module each.
 const STATEFUL = { projects: Projects, crew: Crew, header: Header, review: Review, activity: Activity, understand: Understand, intel: Intel, live: Live, git: GitPanel, rail: Rail, selbar: SelBar, office: Office, sheethead: SheetHead, editor: EditorView, finder: Finder };
 
-// The agent sheet's views where Esc closes the sheet beside the office (ctx.js sheetKeys).
+// The agent window's views where Esc closes the window (ctx.js sheetKeys).
 const SHEET_VIEWS = new Set(["understand", "activity", "review", "editor"]);
 
 // Palette entries and keys (<mod>.<command>) reach shown copies only, and the mode bar is hidden
-// while the office shows without the sheet: the office listens too. If Herdr hands a command to
+// while the office shows (the agent window's copy doesn't listen): the office listens too. If Herdr hands a command to
 // both, the second copy skips it.
 let LAST_COMMAND = { c: null, at: 0 };
 function handleCommand(c, cx) {
@@ -48,8 +48,8 @@ function handleCommand(c, cx) {
   if (c === "copy-clean") { copyClean(cx); return; }
   // "Agent Lens: Office view" / "Classic view" (office.js, ctx.js setView).
   if (c === "view-office" || c === "view-classic") { setView(c.slice(5)); return; }
-  // "Agent Lens: Terminal / Understand / Activity": that view (beside the office, the
-  // sheet opens on it). "Changed files": the Git panel, where Changes opens from.
+  // "Agent Lens: Terminal / Understand / Activity": that view (in the office, the agent
+  // window opens on it). "Changed files": the Git panel, where Changes opens from.
   const v = /^mode-(build|understand|activity)$/.exec(c)?.[1];
   if (v) { setMode(v); return; }
   if (c === "changed-files") { showPanel("changes"); return; }
@@ -69,6 +69,9 @@ function handleCommand(c, cx) {
 export default class AgentLens extends View {
   init(_props, cx) {
     this.role = props()?.role ?? (checking() ? "all" : "brand");
+    // A copy in the agent window (ctx.js openPopup): its generation. The office's copy runs the
+    // commands; the window's mode bar still keeps Terminal in step (the workbench is hidden then).
+    this.popup = props()?.popup ?? null;
     this.parts = {};
     const want = this.role === "all" ? Object.keys(STATEFUL) : [this.role];
     for (const r of want) if (STATEFUL[r]) {
@@ -77,14 +80,14 @@ export default class AgentLens extends View {
       this.parts[r] = part;
     }
     if (SHEET_VIEWS.has(this.role) && !props()?.reviewMenu) { try { this.sheetFocus = cx.focus_handle(); } catch { this.sheetFocus = null; } }
-    if ((this.role === "modebar" || this.role === "office") && !checking()) {
+    if ((this.role === "modebar" || this.role === "office") && !checking() && !this.popup) {
       cx.spawn(async (cx) => { for (;;) handleCommand(await nextCommand(), cx); });
     }
     // Build follows the focused pane (rich view for Claude Code, terminal otherwise). The mode
     // bar's render does this on every change; this slow check is only a safety net.
     if (this.role === "modebar" && !checking()) {
       // Lite mode (perf.js): look at the hardware once, and take the palette's lite commands.
-      cx.spawn(async () => { await detectLowEnd(); });
+      if (!this.popup) cx.spawn(async () => { await detectLowEnd(); });
       let tick = 0;
       cx.timer.every(2000, (cx) => { if (window()?.visible !== false && !skipTick(++tick)) { syncBuild(cx); syncRail(); } });
       // A terminal shown for a picker goes back to the rich view when the picker closes.
@@ -108,7 +111,11 @@ export default class AgentLens extends View {
       // `herdr-app check`: every role once, so a broken one fails the check.
       return v_flex().size_full().children([...Object.keys(SIMPLE), ...Object.keys(this.parts)].map((r) => div().h(300).w(900).child(this.draw(r, cx))));
     }
-    return this.draw(this.role, cx);
+    const el = this.draw(this.role, cx);
+    // In the agent window a press on a view (text, its box, its lists) doesn't drag the window:
+    // only its head and mode bar do.
+    return this.popup && this.role !== "sheethead" && this.role !== "modebar"
+      ? div().size_full().on_mouse_down("left", stop).child(el) : el;
   }
 
   async close(cx) {
