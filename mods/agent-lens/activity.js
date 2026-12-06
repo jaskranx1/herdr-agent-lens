@@ -7,7 +7,8 @@ import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, dot, badge, button, segmented, emptyState, plusMinus, spinner, clock, splitPath, codeSample, stop } from "./kit.js";
 import { mode, setMode, showPanel } from "./ctx.js";
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
-import { store, selectFile } from "./store.js";
+import { store, selectFile, refresh } from "./store.js";
+import { age } from "./perf.js";
 
 export const FILTERS = [
   { id: "all", label: "All" },
@@ -46,12 +47,26 @@ export function eventIcon(c, e, size = 28) {
 const dur = (ms) => { if (ms == null) return null; if (ms < 1000) return `${ms}ms`; if (ms < 59950) return `${(ms / 1000).toFixed(1)}s`; const s = Math.round(ms / 1000); return `${Math.floor(s / 60)}m ${s % 60}s`; };
 export { dur };
 
+/** "Explain" for one edit: Understand, opened at that file. An edit that's no longer among the
+ *  uncommitted changes (committed or undone since) has nothing there to explain: the button is
+ *  off and says why. (It used to open Understand on whichever file was selected before.) */
+export function explainEdit(c, id, root, rel, inDiff) {
+  if (inDiff) return button(c, id, "ghost", [ic("lightbulb", 14, c.fg3), "Explain"], () => { selectFile(root, rel); setMode("understand"); }).tooltip("Explain this file's changes in Understand");
+  return button(c, id, "ghost", [ic("lightbulb", 14, c.fg3), "Explain"], null, { disabled: true })
+    .tooltip(!root ? "Nothing to explain: this folder isn't a git repository, so Understand has no changes to show."
+      : rel ? "Nothing to explain: this file has no uncommitted changes now (they were committed or undone)."
+      : "Nothing to explain: this file is outside the project's folder.");
+}
+
 export class Activity {
   init(_props, cx) {
     this.filter = "all";
     this.open = new Set();
     this.scroll = ScrollHandle.new();
     this.count = 0;
+    // The event picked elsewhere (the Agent panel's Recent activity, a file event) that was last
+    // brought into view here. One picked before this view existed isn't jumped to.
+    this.seenSel = shared("lens.event") ?? null;
     refreshSession(cx, 0);
     pollSession(cx, () => mode() === "activity", () => this.drawnStamp);
   }
@@ -60,6 +75,9 @@ export class Activity {
     const c = C();
     // Hidden behind another mode: nothing to build (showing it changes the layout, which redraws).
     if (mode() !== "activity" && !checking()) return div().size_full().bg(c.bg);
+    // Edits offer View change / Explain only while their file is among the uncommitted changes:
+    // keep that list current here too (Understand and Changes check it only every 30 s while hidden).
+    if (!checking()) refresh(cx, age(3500));
     this.drawnStamp = sessionStamp();
     const S = session();
     if (!S.data) {
@@ -70,15 +88,25 @@ export class Activity {
         .child(emptyState(c, ic("activity", 18, c.fg3), title, body, button(c, "lens-open-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build")), file));
     }
     const events = S.data.events;
+    const selected = shared("lens.event");
+    // Picked elsewhere: show every kind of event if the filter hides it, open it and scroll to it
+    // (it used to stay closed wherever the list happened to be, often far below it).
+    const picked = selected && selected !== this.seenSel && events.some((e) => e.id === selected) ? selected : null;
+    if (picked && this.filter !== "all" && !matches(events.find((e) => e.id === picked), this.filter)) this.filter = "all";
     const visible = events.filter((e) => matches(e, this.filter)).slice(-250);
     const running = S.agent?.status === "working";
     // Follow new events: the last one's id, not the count (the count stays at 250 once full).
     const lastId = visible.at(-1)?.id ?? null;
-    if (lastId !== this.count) {
+    const at = picked ? visible.findIndex((e) => e.id === picked) : -1;
+    if (picked) this.seenSel = picked;
+    if (at >= 0) {
+      this.open.add(picked);
+      this.count = lastId;
+      this.scroll.scroll_to_item(at);
+    } else if (lastId !== this.count) {
       this.count = lastId;
       if (visible.length) this.scroll.scroll_to_item(visible.length - 1);
     }
-    const selected = shared("lens.event");
     const bar = h_flex().flex_none().gap(12).px(24).py(10).items_center().border_b(1).border_color(c.lineSoft)
       .child(segmented(c, "lens-filter", FILTERS.map((f) => ({ ...f, count: f.id === "all" ? undefined : events.filter((e) => matches(e, f.id)).length })), this.filter, (id, cx) => { this.filter = id; this.count = -1; cx.notify(); }, { fill: false }))
       .child(h_flex().ml_auto().gap(8).items_center().text_size(12).text_color(c.fg3)
@@ -104,6 +132,8 @@ export class Activity {
       .when(!selected, (x) => x.hover((s) => s.bg(c.w(0.025))))
       .on_click((_e, cx) => {
         open ? this.open.delete(e.id) : this.open.add(e.id);
+        // Picked here: already in view, and the click alone opens or closes it.
+        this.seenSel = e.id;
         setShared("lens.event", e.id);
         cx.notify();
       })
@@ -144,7 +174,7 @@ export class Activity {
         .when(Boolean(e.after), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("After")).child(codeSample(c, e.after)))
         .child(h_flex().gap(8)
           .when(Boolean(inDiff), (x) => x.child(button(c, `view-${e.id}`, "secondary", ["View change", ic("arrow-up-right", 13)], () => { selectFile(S.root, rel); setMode("review"); })))
-          .child(button(c, `explain-${e.id}`, "ghost", [ic("lightbulb", 14, c.fg3), "Explain"], () => setMode("understand")))));
+          .child(explainEdit(c, `explain-${e.id}`, S.root, rel, inDiff))));
     }
     const text = e.body ?? e.output ?? "";
     return box(div().p(12).bg(c.w(0.015)).text_size(13).line_height(1.55).text_color(c.fg2)

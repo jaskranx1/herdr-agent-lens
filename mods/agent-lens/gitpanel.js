@@ -8,7 +8,7 @@ import { h_flex, v_flex, InputState, Input, Popover, Popup } from "gpui-base";
 import { checking, run, pickFolder, shared, layout } from "herdr";
 import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe, details } from "./kit.js";
 import { humanizeGit, humanizeError } from "./humanize.js";
-import { panelOpen, panelChild, setMode } from "./ctx.js";
+import { panelOpen, panelChild, setMode, activeContext } from "./ctx.js";
 import { selectFile } from "./store.js";
 import { age } from "./perf.js";
 import { sync, refreshSync, pollSync, syncState, unsafeRoot, riskyFiles, isStaged, isUnstaged, isConflict, loadLog, moreLog, setLogScope, detailOf, loadBranches, loadPr, loadStashes, loadPrs, listOf, ghUrl, openUrl, act, checkGhAuth, repoNameFor, homeLike, validRemoteUrl, MAX_LOG } from "./gitsync.js";
@@ -169,11 +169,20 @@ export class GitPanel {
     // Hidden (another panel tab, or the panel closed): nothing to build.
     if (!visible() && !checking()) return div().size_full().bg(c.side);
     refreshSync(cx, age(3000));
-    // A "Git: …" command from the palette (main.js), taken once.
+    // A "Git: …" command from the palette (main.js), taken once. It waits for this folder's first
+    // read and for an action already running: run before those, it was dropped without a word
+    // (Git: Fetch did nothing when the panel hadn't been open yet).
     const cmd = shared("lens.gitCommand");
-    if (cmd && cmd.at !== this.cmdSeen) {
-      this.cmdSeen = cmd.at;
-      if (Date.now() - cmd.at < 10000) cx.spawn(async (cx) => this.command(cmd.what, cx));
+    if (cmd && cmd.at !== this.cmdSeen && Date.now() - cmd.at < 30000) {
+      const S0 = sync();
+      const ready = !S0.busy && !S0.loading && (Boolean(S0.st) || Boolean(S0.error)) && S0.cwd === activeContext().cwd;
+      if (ready) {
+        this.cmdSeen = cmd.at;
+        cx.spawn(async (cx) => this.command(cmd.what, cx));
+      } else if (!this.cmdWait) {
+        this.cmdWait = true;
+        cx.timer.after(250, (cx) => { this.cmdWait = false; cx.notify(); });
+      }
     }
     const S = sync();
     let body;
@@ -230,12 +239,14 @@ export class GitPanel {
         .when(Boolean(st.upstream) && !st.gone, (x) => x.child(tool("lens-git-t-pull", "arrow-down", st.behind ? `Pull ${st.behind}` : "Pull", (cx) => act(cx, st.ahead && st.behind ? "rebase" : "pull"))))
         .when(!st.detached && Boolean(st.oid), (x) => x.child(tool("lens-git-t-push", "arrow-up", st.upstream && !st.gone ? (st.ahead ? `Push ${st.ahead}` : "Push") : "Publish branch", (cx) => act(cx, "push")))))
       .child(this.moreButton(c, cx));
-    // The branch, like VS Code's status bar item: click for the branch list.
+    // The branch, like VS Code's status bar item: click to pick a branch to switch to (and the
+    // Branches list opens below). It used to only open that list, so with the list already open a
+    // click did nothing.
     const fetchNote = S.autoFetch.error ? `\nThe last automatic check for new commits failed. ${S.autoFetch.error}` : "";
     const repo = ready && h_flex().id("lens-git-repo").flex_none().h(24).mx(8).px(6).gap(6).items_center().rounded(4).cursor_pointer()
       .hover((s) => s.bg(c.w(0.04)))
-      .tooltip(S.remotes.length ? `${S.fetchedAt ? `Last fetched ${ago(Date.now() - S.fetchedAt)} ago` : "Never fetched"}${fetchNote}` : "Not connected to a remote")
-      .on_click((_e, cx) => { if (!this.sec.branches) this.toggle("branches", cx); })
+      .tooltip(`Switch branch…\n${S.remotes.length ? `${S.fetchedAt ? `Last fetched ${ago(Date.now() - S.fetchedAt)} ago` : "Never fetched"}${fetchNote}` : "Not connected to a remote"}`)
+      .on_click((_e, cx) => { if (!this.sec.branches) this.toggle("branches", cx); if (!S.busy) this.command("checkout", cx); })
       .child(ic("git-branch", 13, c.fg3))
       .child(div().min_w(0).truncate().font_family(F.mono).text_size(12).font_weight(500).text_color(c.fg)
         .child(st.detached ? `${(st.oid ?? "").slice(0, 7)} (no branch)` : st.head))

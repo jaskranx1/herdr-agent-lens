@@ -11,7 +11,7 @@ import { mode, setMode, activeContext, level, panelOpen, panelChild } from "./ct
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
 import { store, refresh, diffOf, selectedFile, selectFile, FILE_STATUS, reviewOf, fileSig } from "./store.js";
 import { usedBy, isTest, hash } from "./git.js";
-import { eventIcon, dur } from "./activity.js";
+import { eventIcon, dur, explainEdit } from "./activity.js";
 import { explainFor, md, qaCard, saveNote } from "./understand.js";
 import { toneOf } from "./review.js";
 import { agentKind } from "./agents.js";
@@ -405,7 +405,7 @@ export class Intel {
         .when(Boolean(e.body) && e.kind !== "command", (x) => x.child(div().mt(14).child(md(c, `lens-detail-${e.id}`, (e.body ?? "").slice(0, 4000), 12.5))))
         .when(e.kind === "edit", (x) => x.child(h_flex().mt(14).gap(8)
           .when(Boolean(inDiff), (y) => y.child(button(c, "lens-view-change", "secondary", ["View change", ic("arrow-up-right", 13)], () => { selectFile(S2.root, rel); setMode("review"); })))
-          .child(button(c, "lens-explain-ev", "ghost", [ic("lightbulb", 14, c.fg3), "Explain"], () => setMode("understand"))))))
+          .child(explainEdit(c, "lens-explain-ev", S2.root, rel, inDiff)))))
       .child(v_flex()
         .child(sectionTitle(c, "File events", div().text_size(11.5).text_color(c.fg3).child(`${fileEvents.length} edits`)))
         .child(v_flex().mt(6).gap(2).children(fileEvents.map((x) => h_flex().id(`fe-${x.id}`).gap(10).items_center().px(6).py(6).rounded(8).cursor_pointer()

@@ -77,6 +77,10 @@ export class Understand {
     } catch {}
     this.input = InputState.new({ placeholder: "Ask anything about these changes…" });
     this.input.on("submit", (_e, cx) => this.ask(this.input.value(), cx));
+    // The send arrow looks off while the box is empty (it used to look ready and do nothing).
+    // Read only here: never change the input inside its own change handler.
+    this.askEmpty = true;
+    this.input.on("change", (_e, cx) => { const empty = !this.input.value().trim(); if (empty !== this.askEmpty) { this.askEmpty = empty; cx.notify(); } });
     refresh(cx, 0);
     poll(cx, () => mode() === "understand");
     if (!checking()) cx.timer.every(2000, (cx) => this.persist(cx));
@@ -146,6 +150,7 @@ export class Understand {
     this.questions = [...this.questions, { key, q, root: S.root }].slice(-30);
     localStorage.setItem("questions", JSON.stringify(this.questions));
     this.input.set_value(""); // replace() only swaps the selection: this clears the box
+    this.askEmpty = true;
     this.runQuestion(key, q, cx);
   }
 
@@ -537,8 +542,13 @@ export class Understand {
           .child(div().id("lens-ask").flex_1().min_w(0).h(32).flex().items_center().cursor_text().on_mouse_down("left", stop)
             .child(Input.new(this.input).w_full().h_full().text_size(14).text_color(c.fg)))
           .child(div().id("lens-send").size(32).flex_none().rounded(8).flex().items_center().justify_center().cursor_pointer()
-            .bg(busy ? c.w(0.04) : c.solid).text_color(busy ? c.fg3 : c.solidFg)
-            .on_mouse_down("left", stop).on_click((_e, cx) => this.ask(this.input.value(), cx))
+            .bg(busy || this.askEmpty ? c.w(0.04) : c.solid).text_color(busy || this.askEmpty ? c.fg3 : c.solidFg)
+            .tooltip(this.askEmpty ? "Type a question first" : busy ? "Claude is answering. Ask another" : "Ask (Enter)")
+            .on_mouse_down("left", stop).on_click((_e, cx) => {
+              // Nothing typed: put the cursor in the box instead of doing nothing.
+              if (!this.input.value().trim()) { try { this.input.focus(); } catch {} return; }
+              this.ask(this.input.value(), cx);
+            })
             .child(ic("arrow-up", 15))))
         .child(h_flex().h(36).px(12).gap(12).items_center().border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)
           .child(h_flex().min_w(0).gap(6).overflow_hidden().children(SUGGEST.map((q, i) => div().id(`sg-${i}`).h(24).px(10).flex_none().flex().items_center().rounded_full()

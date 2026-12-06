@@ -50,7 +50,7 @@ export function brand(view) {
     .child(div().min_w(0).flex_1().truncate().text_size(15).font_weight(600).text_color(c.fg).child("Agent Lens"))
     // The design's subtitle is wider than the row leaves beside the button: the button shows on hover.
     .child(div().absolute().right(10).top(16).when(!hover, (e) => e.opacity(0))
-      .child(div().rounded(8).bg(c.side).child(iconButton(c, "collapse", "panel-left-close", () => toggleSidebar(), { label: `Collapse sidebar${boundKey("layout.toggle:sidebar") ? ` · ${boundKey("layout.toggle:sidebar")}` : ""}` }))));
+      .child(div().rounded(8).bg(c.side).child(iconButton(c, "collapse", "panel-left-close", () => toggleSidebar(), { label: `Collapse sidebar to icons${boundKey("layout.toggle:sidebar") ? ` (${boundKey("layout.toggle:sidebar")} hides it)` : ""}` }))));
 }
 
 function row(c, id, icon, label, onClick, { trailing = null, dim = false, collapsed = false, badge = null } = {}) {
@@ -126,7 +126,7 @@ export function footer(view) {
         badge: updateReady ? dot(c.pink) : null,
       })))
     .when(collapsed, (e) => e.child(h_flex().h(36).flex_none().justify_center().items_center()
-      .child(iconButton(c, "lens-expand", "panel-left", () => toggleSidebar(), { label: `Expand sidebar${boundKey("layout.toggle:sidebar") ? ` · ${boundKey("layout.toggle:sidebar")}` : ""}`, size: 36, iconSize: 16 }))));
+      .child(iconButton(c, "lens-expand", "panel-left", () => toggleSidebar(), { label: "Expand sidebar", size: 36, iconSize: 16 }))));
 }
 
 // The first tab is named after what it shows in each mode. Build's shows the agent running in this
