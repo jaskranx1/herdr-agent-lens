@@ -108,7 +108,7 @@ herdr-app do layout.switch --name agent-lens
   lounge, kitchen, library and meeting corner in the free floor. Developers keep their name and
   desk across restarts (rename with F2 or the desk menu). Faces change with one short move,
   never a loop; Lite mode keeps the office still. Arrows, Enter, F2, Shift+F10 and Esc work in
-  the office. All the pixel art is original, drawn by `extras/office-art.py`.
+  the office. All the pixel art is original, drawn in code by `extras/office-art`.
 - **Terminals in the office:** the menu of a free desk or a team's **+** starts a **Terminal**
   as well as an agent, laid out like Herdr's own + menu (Terminal, a line, then the agents). A tab
   with no agent in it (a shell, a dev server) gets a desk of its own: lit, nobody in the chair, a
@@ -370,14 +370,16 @@ from scratch. One mod (`mods/agent-lens/`), one role per layout block (`props.ro
 `projects.js`, `crew.js` and `header.js` are restyled copies of Herdr's shipped `spaces`,
 `agents` and `tabs` mods. The office is `office.js` (faces from `mood.js`, people from
 `store.js`), the agent window `ctx.js` (`openPopup`) and `sheet.js`, the rules `visibility.js`,
-the Editor `editor.js` and `finder.js`. The office's sprites are drawn by
-`extras/office-art.py` (Python 3 with Pillow): run it to redraw `mods/agent-lens/office/*.png`,
-or `python3 extras/office-art.py preview.png` for a picture of an office.
+the Editor `editor.js` and `finder.js`. The office's sprites are drawn by `extras/office-art`
+(Node 18+, no packages): run `node extras/office-art` to redraw `mods/agent-lens/office/*.png`,
+or `node extras/office-art preview.png` for a picture of an office.
 
 ## Credits and licenses
 
-- Code and art: see [LICENSE](LICENSE). The office's pixel art is original, drawn pixel by pixel
-  by `extras/office-art.py` (no game or asset-pack art).
+- Code and art: see [LICENSE](LICENSE). The office's pixel art is original, drawn in code by
+  `extras/office-art` (no game or asset-pack art).
+- Pixel-art helpers: the [codixel](https://github.com/mankidev/codixel) core, MIT
+  (`extras/codixel/pixel.js`, `extras/codixel/LICENSE`).
 - Fonts: Geist and JetBrains Mono, which ship with Herdr.
 - Icons: [Lucide](https://lucide.dev), ISC (`mods/agent-lens/icons/LICENSE-Lucide.txt`).
 - Agent logos (Claude, OpenAI, Gemini): [LobeHub icons](https://github.com/lobehub/lobe-icons),

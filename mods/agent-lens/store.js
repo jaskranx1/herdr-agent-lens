@@ -155,7 +155,7 @@ export const FILE_STATUS = {
 const NAMES = ["Riya", "Marco", "Aisha", "Kenji", "Lena", "Omar", "Priya", "Diego", "Mei", "Sam", "Noor", "Theo",
   "Zara", "Ivan", "Ama", "Luca", "Sofia", "Arjun", "Nia", "Felix", "Yuki", "Hana", "Ravi", "Elif", "Tomas", "Ines",
   "Kofi", "Maya", "Leo", "Sana", "Jonas", "Ana", "Dev", "Tara", "Emil", "Lina", "Kai", "Rosa", "Amir", "Jun"];
-export const LOOKS = 8; // office/dev-<look>-<face>.png (extras/office-art.py)
+export const LOOKS = 8; // office/dev-<look>-<face>.png (extras/office-art/people.js)
 const KEEP_MS = 30 * 86400000;
 const SEEN_EVERY = 3600000;
 
