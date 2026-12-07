@@ -1,191 +1,264 @@
-// The back wall (240 x 44, tiles along the top): dark wood panels, two tall windows on the night
-// city, a framed print or a clock between them, a lit baseboard. One light: top left (the room),
-// plus the city's glow low in the sky. Flat bands, dither only where two bands meet.
-const { P, Art, ramp, band, hex, glow } = require("./lib.js");
-const W = 240, H = 44;
-const PANEL = ramp(5, { hue: 24, shift: 14, sat: 0.22, satDrop: 0.3, light: [0.05, 0.19] });
-const FRAME = ramp(4, { hue: 228, shift: 10, sat: 0.09, satDrop: 0.2, light: [0.04, 0.17] });
-const SKY = ramp(6, { hue: 224, shift: 16, sat: 0.4, satDrop: 0.25, light: [0.07, 0.27] });
-const SILL = ramp(5, { hue: 26, shift: 16, sat: 0.32, satDrop: 0.3, light: [0.1, 0.36] });
-const LEAF = ramp(5, { hue: 112, shift: 36, sat: 0.42, satDrop: 0.3, light: [0.12, 0.45] });
-const CLAY = ramp(4, { hue: 18, shift: 14, sat: 0.5, satDrop: 0.3, light: [0.22, 0.52] });
-const LIT = [hex("#e8c06a"), hex("#d9a54e"), hex("#f0d58a"), hex("#8fc9e8")];
-function skyline(b, x0, y0, x1, y1, seed, lit = []) {
+// The back wall (240 x 56, tiles along the top): plum charcoal under a dark ceiling beam, two tall
+// windows on the night city (indigo sky, violet haze, warm and violet lit windows), a feature
+// between them (a framed print, the clock, a poster, a pegboard and shelf), a black pendant lamp
+// hanging in the gap between tiles with its warm light down the wall, a chair rail, wainscot and
+// baseboard. One light for the room: top left, plus the lamps' warm pools. Flat bands, dither
+// only where two bands meet; soft light is see-through.
+const { P, Art, band, hex, glow } = require("./lib.js");
+const { PAL, fromHex } = require("./palette.js");
+const { letter, measure } = require("./text.js");
+const W = 240, H = 56;
+const { PLUM, FRAME, SKY, FAR, NEAR, WINDOW_LIT, WALNUT, MET, LEAF, CLAY, LAVENDER, CREAM, VELVET } = PAL;
+const WINDOWS = [10, 134];                 // left edges; each 64 wide
+const WIN = { w: 64, y0: 7, y1: 37 };
+const MID = 104;                           // the feature between the windows
+const LAMP = 223;                          // the pendant lamp, in the gap between tiles
+const CLOCK = { x: MID, y: 20, r: 8 };     // the app draws the hands here (variant 1)
+
+function skyline(b, x0, y0, x1, y1, seed, lit) {
   const rnd = P.rng(seed);
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    // Top dark, lighter low down (the city's glow): bands with a thin dither at each edge.
-    b.set(x, y, band(SKY, ((y - y0) / Math.max(1, y1 - y0)) * 0.78, x, y, 0.3));
-  }
-  for (let i = 0; i < 5; i++) b.set(x0 + Math.floor(rnd() * (x1 - x0 + 1)), y0 + Math.floor(rnd() * 6), [150, 168, 200]);
-  // Far buildings: low contrast, the color of the air (haze); then near ones, dark, with lights.
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) b.set(x, y, band(SKY, ((y - y0) / Math.max(1, y1 - y0)) * 0.85, x, y, 0.3));
+  for (let i = 0; i < 7; i++) { const sx = x0 + Math.floor(rnd() * (x1 - x0 + 1)), sy = y0 + Math.floor(rnd() * 9); b.set(sx, sy, i % 3 ? [170, 170, 220] : [228, 222, 255]); }
   const layer = (far) => {
     let x = x0 - Math.floor(rnd() * 3);
     while (x <= x1) {
-      const w = far ? 4 + Math.floor(rnd() * 6) : 4 + Math.floor(rnd() * 5);
-      const span = y1 - y0 + 1, h = far ? Math.round(span * (0.3 + rnd() * 0.35)) : Math.round(span * (0.14 + rnd() * 0.36));
-      const col = far ? SKY[2 + (rnd() < 0.5 ? 0 : 1)] : SKY[rnd() < 0.5 ? 0 : 1];
-      const top = y1 - h + 1, xe = Math.min(x + w - 1, x1);
-      for (let yy = Math.max(top, y0); yy <= y1; yy++) for (let xx = Math.max(x, x0); xx <= xe; xx++) b.set(xx, yy, col);
-      if (!far && h > 6 && rnd() < 0.35) b.set(Math.max(x, x0) + Math.floor(w / 2), Math.max(top - 1, y0), col);   // a mast
-      for (let wy = top + 1; wy < y1; wy += 2)
-        for (let wx = Math.max(x, x0) + 1; wx < xe; wx += 2)
-          if (rnd() < (far ? 0.08 : 0.3)) {
-            b.set(wx, wy, far ? P.mix(LIT[1], col, 0.45) : LIT[Math.floor(rnd() * (rnd() < 0.85 ? 3 : 4))]);
-            if (!far) lit.push([wx, wy, col]);
-          }
+      const w = far ? 5 + Math.floor(rnd() * 6) : 4 + Math.floor(rnd() * 6);
+      const span = y1 - y0 + 1, h = Math.round(span * (far ? 0.32 + rnd() * 0.34 : 0.16 + rnd() * 0.36));
+      const R = far ? FAR : NEAR, top = y1 - h + 1, xe = Math.min(x + w - 1, x1), xs = Math.max(x, x0);
+      for (let yy = Math.max(top, y0); yy <= y1; yy++) for (let xx = xs; xx <= xe; xx++) b.set(xx, yy, R[xx === xs ? 2 : 1]);
+      b.row(Math.max(top, y0), xs, xe, R[2]);
+      if (!far && h > 8 && rnd() < 0.3) { b.col(xs + (w >> 1), Math.max(top - 2, y0), top - 1, R[1]); }   // a mast
+      for (let wy = top + 2; wy < y1; wy += 2)
+        for (let wx = xs + 1; wx < xe; wx += 2) {
+          if (rnd() >= (far ? 0.1 : 0.32)) continue;
+          const col = far ? P.mix(WINDOW_LIT[1], R[1], 0.5) : WINDOW_LIT[rnd() < 0.72 ? Math.floor(rnd() * 3) : 3 + Math.floor(rnd() * 2)];
+          b.set(wx, wy, col);
+          if (!far) lit.push([wx, wy, R[1]]);
+        }
       x += w + (far ? 0 : Math.floor(rnd() * 3));
     }
   };
   layer(true); layer(false);
-  return lit;
 }
-// Roller blinds half down a window: slats lit along their top, a shadow under each, a pull cord.
-function blinds(b, x0, y0, x1, y1) {
-  const SL = ramp(4, { hue: 38, shift: 10, sat: 0.16, satDrop: 0.3, light: [0.46, 0.8] });
-  b.R(x0 - 1, y0 - 1, x1 + 1, y0, SL[0]);                               // the roller
-  b.row(y0 - 1, x0, x1, SL[1]);
-  for (let y = y0 + 1; y <= y1; y++) {
-    const k = (y - y0) % 3;
-    b.row(y, x0, x1, k === 1 ? SL[3] : k === 2 ? SL[2] : SL[1]);
+
+function windowAt(b, wx, variant, lit) {
+  const { w, y0, y1 } = WIN, x1 = wx + w - 1;
+  b.R(wx, y0, x1, y1, FRAME[1]);
+  b.row(y0, wx, x1, FRAME[2]); b.col(wx, y0, y1, FRAME[2]);                 // outer edges toward the light
+  b.row(y1, wx, x1, FRAME[0]); b.col(x1, y0, y1, FRAME[0]);
+  skyline(b, wx + 2, y0 + 2, x1 - 2, y1 - 2, wx * 3 + variant * 101, lit);
+  for (const mx of [wx + 21, wx + 42]) { b.col(mx, y0 + 2, y1 - 2, FRAME[1]); b.col(mx + 1, y0 + 2, y1 - 2, FRAME[0]); }
+  b.row(y0 + 15, wx + 2, x1 - 2, FRAME[1]); b.row(y0 + 16, wx + 2, x1 - 2, FRAME[0]);
+  b.row(y0 + 1, wx + 1, x1 - 1, FRAME[0]); b.col(wx + 1, y0 + 1, y1 - 1, FRAME[0]);   // the reveal, in shade
+  for (let i = 0; i < 6; i++) { b.set(wx + 5 + i, y0 + 11 - i, [255, 255, 255], 0.08); b.set(wx + 27 + i, y1 - 4 - i, [255, 255, 255], 0.06); }
+  // The sill (walnut), lit on top, its shadow on the wall.
+  b.R(wx - 2, y1 + 1, x1 + 2, y1 + 2, WALNUT[2]); b.row(y1 + 1, wx - 2, x1 + 2, WALNUT[4]); b.set(wx - 2, y1 + 1, WALNUT[3]);
+  b.row(y1 + 3, wx - 1, x1 + 1, PLUM[0], 0.7);
+}
+
+// A small potted plant standing on a sill (its pot's bottom at y).
+function sillPlant(b, x, y, seed = 1) {
+  const rnd = P.rng(seed);
+  b.R(x, y - 3, x + 4, y, CLAY[1]); b.row(y - 3, x - 1, x + 5, CLAY[3]); b.col(x, y - 2, y, CLAY[2]); b.col(x + 4, y - 2, y, CLAY[0]);
+  const tips = [[x - 1, y - 7], [x + 2, y - 9], [x + 5, y - 7], [x + 1, y - 6], [x + 4, y - 6]];
+  for (const [tx, ty] of tips) b.line(x + 2, y - 4, tx, ty, LEAF[2]);
+  for (const [tx, ty] of tips) { b.set(tx, ty, LEAF[4]); if (rnd() < 0.6) b.set(tx + 1, ty, LEAF[3]); }
+  b.dots([[x + 1, y - 5], [x + 3, y - 5]], LEAF[1]);
+}
+
+// A hanging pothos: a hook and three cords from the ceiling, a small pot, a crown of leaves
+// spilling over its rim and vines trailing down. Each leaf is a little heart (3 x 2): lit on its
+// top left, a step darker on its bottom right; leaves alternate sides along a vine, smaller and
+// sparser toward its end.
+function leaf(b, x, y, side, k = 3) {
+  const L = LEAF;
+  if (side < 0) { b.set(x - 2, y, L[k + 1]); b.set(x - 1, y, L[k]); b.set(x - 1, y + 1, L[k - 1]); b.set(x - 2, y + 1, L[k - 1]); }
+  else { b.set(x + 1, y, L[k]); b.set(x + 2, y, L[k]); b.set(x + 1, y + 1, L[k - 1]); b.set(x + 2, y + 1, L[k - 2]); }
+}
+function hangingPlant(b, x, len = 18, seed = 2) {
+  const rnd = P.rng(seed), cord = fromHex("#c9b79a", -0.12, 0.04, 3);
+  b.set(x, 3, MET[3]); b.set(x, 4, MET[1]);
+  for (let y = 5; y <= 9; y++) { const s = Math.round((y - 5) * 0.9); b.set(x - s, y, cord[1]); b.set(x + s, y, cord[0]); }
+  // The pot: terracotta, round (lit left), a rim lit on top.
+  b.R(x - 4, 10, x + 4, 13, CLAY[1]); b.col(x - 4, 11, 13, CLAY[2]); b.col(x - 3, 11, 13, CLAY[2]); b.col(x + 4, 11, 13, CLAY[0]); b.col(x + 3, 11, 13, CLAY[0]);
+  b.row(10, x - 5, x + 5, CLAY[3]); b.row(14, x - 3, x + 3, CLAY[0]);
+  // The vines: each wanders a little, leaves every 2-3 rows on alternating sides.
+  const vines = [[-4, len - 2], [-1, len + 3], [2, len - 7], [4, len + 1]];
+  for (const [dx, l] of vines) {
+    let vx = x + dx, side = dx < 0 ? -1 : 1, y = 12;
+    while (y < 12 + l) {
+      if (rnd() < 0.2) vx += rnd() < 0.5 ? -1 : 1;
+      b.set(vx, y, LEAF[1]);
+      if ((y - 12) % 3 === 1) { const t = (y - 12) / l; leaf(b, vx, y, side, t > 0.7 ? 2 : 3); side = -side; }
+      y++;
+    }
+    b.set(vx, y, LEAF[2]);
   }
-  b.row(y1 + 1, x0, x1, SL[0]);                                          // the bottom rail
-  b.col(x1 - 4, y1 + 2, y1 + 6, SL[1]); b.set(x1 - 4, y1 + 7, SL[0]);   // the cord
-  for (let y = y0 + 1; y <= y1 + 1; y++) b.set(x0, y, SL[0], 0.5);
+  // The crown over the rim.
+  for (const [cx, cy, s, k] of [[x - 4, 8, -1, 4], [x - 1, 7, -1, 4], [x + 1, 7, 1, 3], [x + 4, 8, 1, 3], [x - 6, 10, -1, 3], [x + 6, 10, 1, 2]]) leaf(b, cx, cy, s, k);
 }
-// The clock's face (no hands: the app draws them at the real time): a rim lit on its top left, a
-// cream face, twelve ticks (the quarters longer), a small maker's line under the centre.
+
+// The black pendant lamp: a cord from the ceiling, a dome lit on its top left, a warm rim, a hot
+// bulb, then its light down the wall (see-through, wider and fainter as it falls).
+function pendant(b, x) {
+  b.R(x - 2, 2, x + 2, 3, MET[1]); b.row(2, x - 2, x + 2, MET[3]);
+  b.col(x, 4, 8, MET[0]);
+  const rows = [[9, 3], [10, 4], [11, 5], [12, 6], [13, 6]];
+  for (const [y, r] of rows) for (let dx = -r; dx <= r; dx++) {
+    const u = dx / 6.5, v = (y - 11) / 3, nz = Math.sqrt(Math.max(0.05, 1 - u * u * 0.8 - v * v * 0.3));
+    const l = Math.max(0, -u * 0.55 - v * 0.6 + nz * 0.5);
+    b.set(x + dx, y, MET[Math.max(0, Math.min(4, Math.round(l * 4)))]);
+  }
+  b.row(13, x - 6, x + 6, MET[0]);
+  b.row(14, x - 5, x + 5, hex("#c98a3e")); b.row(14, x - 2, x + 2, PAL.AMBER_HOT);
+  b.set(x - 6, 13, hex("#8a5a2a"));
+  // The light: a few see-through steps of amber down the wall.
+  for (let y = 15; y <= 46; y++) {
+    const t = (y - 15) / 31, half = 5 + t * 19;
+    for (let dx = -Math.ceil(half); dx <= Math.ceil(half); dx++) {
+      const d = Math.abs(dx) / half;
+      if (d > 1) continue;
+      const a = (d < 0.4 ? 0.2 : d < 0.75 ? 0.12 : 0.06) * (1 - t * 0.6);
+      if ((b.at(x + dx, y) >>> 24) === 255) b.set(x + dx, y, PAL.AMBER, a);
+    }
+  }
+  glow(b, x, 14.5, 4.5, 1.4, PAL.AMBER, 0.5);
+}
+
+// A framed print: a dark frame lit on its top left, a lavender mat line, a violet galaxy across a
+// dark sky, a few stars, a glint on the glass.
+function print(b, cx) {
+  const x0 = cx - 12, x1 = cx + 12, y0 = 10, y1 = 32;
+  b.R(x0, y0, x1, y1, FRAME[1]); b.row(y0, x0, x1, FRAME[3]); b.col(x0, y0, y1, FRAME[2]); b.row(y1, x0, x1, FRAME[0]); b.col(x1, y0, y1, FRAME[0]);
+  b.R(x0 + 2, y0 + 2, x1 - 2, y1 - 2, LAVENDER[0]);
+  const G = fromHex("#5b3aa8", -0.2, 0.22, 5);
+  for (let y = y0 + 3; y <= y1 - 3; y++) for (let x = x0 + 3; x <= x1 - 3; x++) {
+    const d = Math.abs((x - x0) * 0.8 - (y1 - y) * 1.0 + 2) / 6;             // distance from the band's axis
+    b.set(x, y, d < 1 ? band(G, 0.95 - d * 0.75, x, y, 0.3) : hex("#120d22"));
+  }
+  b.dots([[x0 + 5, y0 + 5], [x1 - 5, y0 + 8], [x0 + 7, y1 - 6], [x1 - 6, y1 - 5]], [220, 210, 255]);
+  b.set(x0 + 4, y0 + 4, [255, 255, 255], 0.3); b.set(x0 + 5, y0 + 3 + 1, [255, 255, 255], 0.15);
+  b.row(y1 + 1, x0 + 1, x1 + 1, PLUM[0], 0.6); b.col(x1 + 1, y0 + 1, y1, PLUM[0], 0.6);
+}
+
+// A poster: dark, a thin lavender border, three words and a four-point star.
+function poster(b, cx) {
+  const x0 = cx - 14, x1 = cx + 14, y0 = 8, y1 = 40;
+  b.R(x0, y0, x1, y1, FRAME[0]); b.row(y0, x0, x1, FRAME[2]); b.col(x0, y0, y1, FRAME[2]); b.col(x1, y0, y1, FRAME[0]);
+  b.R(x0 + 1, y0 + 1, x1 - 1, y1 - 1, hex("#16111f"));
+  for (const [y, word] of [[y0 + 4, "DESIGN"], [y0 + 11, "BUILD"], [y0 + 18, "GROW"]]) letter(b, x0 + 4, y, word, hex("#e9e2f5"));
+  const sx = x0 + 6, sy = y1 - 6;
+  b.dots([[sx, sy - 2], [sx, sy - 1], [sx - 2, sy], [sx - 1, sy], [sx, sy], [sx + 1, sy], [sx + 2, sy], [sx, sy + 1], [sx, sy + 2]], LAVENDER[1]);
+  b.set(sx, sy, LAVENDER[3]);
+  b.row(y1 + 1, x0 + 1, x1 + 1, PLUM[0], 0.6); b.col(x1 + 1, y0 + 1, y1, PLUM[0], 0.6);
+}
+
+// A pegboard with sticky notes and a pinned page, and under it a floating walnut shelf with
+// books, a box and a small plant.
+function pegboard(b, cx) {
+  const x0 = cx - 18, x1 = cx + 18, y0 = 9, y1 = 22;
+  const PB = fromHex("#3a3340", -0.08, 0.08, 4);
+  b.R(x0, y0, x1, y1, PB[1]); b.row(y0, x0, x1, PB[3]); b.col(x0, y0, y1, PB[2]); b.row(y1, x0, x1, PB[0]); b.col(x1, y0, y1, PB[0]);
+  for (let y = y0 + 2; y < y1; y += 3) for (let x = x0 + 2; x < x1; x += 3) b.set(x, y, PB[0]);
+  const note = (x, y, h0) => { const N = fromHex(h0, -0.14, 0.06, 3); b.R(x, y, x + 3, y + 3, N[1]); b.row(y, x, x + 3, N[2]); b.row(y + 4, x + 1, x + 4, PB[0]); b.col(x + 4, y + 1, y + 3, PB[0]); };
+  note(x0 + 3, y0 + 3, "#cdb7f0"); note(x0 + 9, y0 + 3, "#f2a7c4"); note(x0 + 15, y0 + 3, "#f1d36b");
+  note(x0 + 9, y0 + 8, "#f1d36b"); note(x0 + 15, y0 + 8, "#f1d36b"); note(x0 + 3, y0 + 8, "#cdb7f0");
+  b.R(x0 + 22, y0 + 4, x0 + 32, y0 + 10, CREAM[2]); b.row(y0 + 4, x0 + 22, x0 + 32, CREAM[3]);
+  for (const y of [y0 + 6, y0 + 8]) b.row(y, x0 + 24, x0 + 30 - (y === y0 + 8 ? 2 : 0), CREAM[0]);
+  b.row(y0 + 11, x0 + 23, x0 + 33, PB[0]);
+  // The shelf: books on the left, a box, a small plant on the right; its brackets.
+  const sy = 32;
+  b.R(x0 + 2, sy, x1 - 2, sy + 1, WALNUT[2]); b.row(sy, x0 + 2, x1 - 2, WALNUT[4]); b.row(sy + 2, x0 + 3, x1 - 2, PLUM[0], 0.7);
+  for (const bx of [x0 + 6, x1 - 6]) { b.col(bx, sy + 2, sy + 3, MET[1]); }
+  const BK = ["#5a3a8e", "#8a6ad0", "#a07a3c", "#2f4d6c", "#6b2d4b"].map((h) => fromHex(h, -0.1, 0.1, 3));
+  BK.forEach((R, i) => { const x = x0 + 4 + i * 2, top = sy - 7 + (i % 2); b.R(x, top, x + 1, sy - 1, R[1]); b.col(x, top, sy - 1, R[2]); b.row(top, x, x + 1, R[2]); });
+  b.line(x0 + 15, sy - 1, x0 + 18, sy - 6, BK[2][1]); b.line(x0 + 16, sy - 1, x0 + 19, sy - 6, BK[2][2]);   // one leaning
+  b.R(x0 + 21, sy - 4, x0 + 26, sy - 1, CLAY[1]); b.row(sy - 4, x0 + 21, x0 + 26, CLAY[3]); b.col(x0 + 26, sy - 3, sy - 1, CLAY[0]);
+  sillPlant(b, x1 - 8, sy - 1, 5);
+}
+
+// A glass double door in the wall (it replaces the left window on variant 4): a dark frame lit
+// on its top left, two leaves of glass on a dim hall (a violet reflection across them), steel
+// push bars, an exit sign over it, the baseboard stopping at its frame.
+function door(b, cx) {
+  const x0 = cx - 20, x1 = cx + 20, y0 = 11, y1 = 55;
+  b.R(x0 - 2, y0 - 2, x1 + 2, y1, FRAME[1]); b.row(y0 - 2, x0 - 2, x1 + 2, FRAME[3]); b.col(x0 - 2, y0 - 1, y1, FRAME[2]); b.col(x1 + 2, y0 - 1, y1, FRAME[0]);
+  const HALL = fromHex("#2a2040", -0.12, 0.06, 4);
+  for (const [lx0, lx1] of [[x0, cx - 1], [cx + 1, x1]]) {
+    b.R(lx0, y0, lx1, y1 - 1, FRAME[2]); b.row(y0, lx0, lx1, FRAME[3]);
+    for (let y = y0 + 2; y <= y1 - 4; y++) for (let x = lx0 + 2; x <= lx1 - 2; x++) {
+      const d = (x - lx0) + (y - y0) * 0.55;
+      b.set(x, y, d > 14 && d < 19 ? PAL.LAVENDER[0] : d > 21 && d < 23 ? HALL[3] : band(HALL, 0.2 + (y - y0) / (y1 - y0) * 0.5, x, y, 0.3));
+    }
+    b.row(y0 + 2, lx0 + 2, lx1 - 2, FRAME[0]); b.col(lx0 + 2, y0 + 2, y1 - 4, FRAME[0]);
+    b.R(lx0 + 2, 32, lx1 - 2, 33, PAL.STEEL[3]); b.row(32, lx0 + 2, lx1 - 2, PAL.STEEL[5]);
+  }
+  b.col(cx, y0, y1 - 1, FRAME[0]);
+  // The exit sign: a dark box, green letters.
+  b.R(cx - 9, 2, cx + 9, 8, FRAME[0]); b.row(2, cx - 9, cx + 9, FRAME[2]);
+  letter(b, cx - 7, 3, "EXIT", hex("#5fe08a"));
+  glow(b, cx, 5, 12, 5, hex("#5fe08a"), 0.08);
+}
+
+// The clock's face (no hands: the app draws them at the real time): a dark rim lit on its top
+// left, a cream face, twelve ticks (the quarters longer).
 function clockFace(b, cx, cy, r) {
-  const RIM = ramp(4, { hue: 30, shift: 12, sat: 0.18, light: [0.16, 0.6] });
-  const FACE = ramp(3, { hue: 42, shift: 8, sat: 0.24, light: [0.76, 0.92] });
+  const RIM = fromHex("#2a2430", -0.06, 0.2, 4);
+  const FACE = fromHex("#ece3cf", -0.1, 0.04, 3);
   for (let y = cy - r - 1; y <= cy + r + 1; y++) for (let x = cx - r - 1; x <= cx + r + 1; x++) {
     const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy);
     if (d > r + 0.45) continue;
-    if (d > r - 1.1) b.set(x, y, RIM[dx + dy < -2 ? 3 : dx + dy < 2 ? 2 : dx + dy < 6 ? 1 : 0]);
-    else b.set(x, y, d > r - 2.2 && dx + dy > 3 ? FACE[1] : FACE[2]);
+    if (d > r - 1.2) b.set(x, y, RIM[dx + dy < -3 ? 3 : dx + dy < 2 ? 2 : dx + dy < 6 ? 1 : 0]);
+    else b.set(x, y, d > r - 2.3 && dx + dy > 3 ? FACE[1] : FACE[2]);
   }
-  const tick = hex("#6b6253"), quarter = hex("#3b342c");
+  const tick = hex("#7a7060"), quarter = hex("#3b342c");
   for (let a = 0; a < 12; a++) {
     const t = a * Math.PI / 6, ux = Math.sin(t), uy = -Math.cos(t), q = a % 3 === 0;
     b.set(Math.round(cx + (r - 2) * ux), Math.round(cy + (r - 2) * uy), q ? quarter : tick);
     if (q) b.set(Math.round(cx + (r - 3) * ux), Math.round(cy + (r - 3) * uy), quarter);
   }
-  b.row(cy + 3, cx - 1, cx + 1, FACE[0]);
-  b.row(cy + r + 1, cx - r + 2, cx + r - 2, PANEL[0], 0.55);             // its shadow on the wall
+  b.row(cy + r + 2, cx - r + 2, cx + r - 2, PLUM[0], 0.6);
 }
-// A wall screen with the team's dashboard: a dark bezel, a line chart, bars, status lights; its
-// light falls on the wall around it.
-function dashboard(b, mid) {
-  const x0 = mid - 17, x1 = mid + 17, y0 = 7, y1 = 26;
-  const BZ = ramp(4, { hue: 226, shift: 8, sat: 0.08, light: [0.04, 0.2] });
-  const SC = ramp(4, { hue: 218, shift: 12, sat: 0.36, satDrop: 0.3, light: [0.06, 0.2] });
-  b.R(x0, y0, x1, y1, BZ[1]); b.row(y0, x0, x1, BZ[2]); b.col(x0, y0, y1, BZ[2]); b.row(y1, x0, x1, BZ[0]); b.col(x1, y0, y1, BZ[0]);
-  b.R(x0 + 2, y0 + 2, x1 - 2, y1 - 2, SC[0]);
-  b.row(y0 + 2, x0 + 2, x1 - 2, SC[1]);                                 // a header strip
-  b.dots([[x0 + 3, y0 + 2], [x0 + 5, y0 + 2]], hex("#78e2d6"));
-  const teal = hex("#5fc9b8"), amber = hex("#e0a957"), rose = hex("#d9708a"), grid = SC[1];
-  for (const gy of [y0 + 7, y0 + 10]) for (let x = x0 + 3; x <= mid + 3; x += 2) b.set(x, gy, grid);
-  const pts = [[x0 + 3, y0 + 11], [x0 + 6, y0 + 9], [x0 + 9, y0 + 10], [x0 + 12, y0 + 7], [x0 + 15, y0 + 8], [x0 + 18, y0 + 5], [mid + 3, y0 + 6]];
-  for (let i = 1; i < pts.length; i++) b.line(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], teal);
-  b.set(mid + 3, y0 + 6, hex("#c9fff4"));
-  [3, 5, 4, 6, 5, 7, 6].forEach((h, i) => { const x = x0 + 4 + i * 3; b.R(x, y1 - 3 - h + 1, x + 1, y1 - 3, i === 6 ? amber : P.mix(amber, SC[0], 0.45)); });
-  const rx = mid + 7;
-  b.R(rx, y0 + 4, x1 - 3, y1 - 3, SC[1]);
-  [[teal, 0], [teal, 1], [amber, 2], [teal, 3], [rose, 4]].forEach(([col, i]) => { b.set(rx + 1, y0 + 6 + i * 3, col); b.row(y0 + 6 + i * 3, rx + 3, x1 - 5 - (i % 2) * 2, SC[3]); });
-  b.set(x0 + 3, y0 + 3, [255, 255, 255], 0.25);
-  b.R(mid - 3, y1 + 1, mid + 3, y1 + 1, BZ[0]);                          // the mount's shadow
-}
-// A cork board: a wood frame lit top left, papers and notes pinned at slight angles.
-function corkBoard(b, mid) {
-  const x0 = mid - 14, x1 = mid + 14, y0 = 8, y1 = 25;
-  const CORK = ramp(4, { hue: 30, shift: 12, sat: 0.42, satDrop: 0.3, light: [0.3, 0.55] });
-  b.R(x0, y0, x1, y1, SILL[1]); b.row(y0, x0, x1, SILL[3]); b.col(x0, y0, y1, SILL[2]); b.row(y1, x0, x1, SILL[0]); b.col(x1, y0, y1, SILL[0]);
-  for (let y = y0 + 1; y < y1; y++) for (let x = x0 + 1; x < x1; x++) b.set(x, y, CORK[1 + (((x * 7 + y * 13) % 11) === 0 ? 1 : 0)]);
-  b.row(y0 + 1, x0 + 1, x1 - 1, CORK[0]); b.col(x0 + 1, y0 + 1, y1 - 1, CORK[0]);
-  const paper = (x, y, w, h, col, lines) => {
-    b.R(x, y, x + w - 1, y + h - 1, col); b.row(y + h, x + 1, x + w, CORK[0]); b.col(x + w, y + 1, y + h, CORK[0]);
-    for (let i = 0; i < lines; i++) b.row(y + 2 + i * 2, x + 1, x + w - 2 - (i % 2), P.mix(col, [60, 52, 44], 0.45));
-  };
-  paper(x0 + 3, y0 + 3, 8, 10, hex("#efe9dc"), 4);
-  paper(x0 + 13, y0 + 4, 6, 6, hex("#f1d36b"), 2);
-  paper(x0 + 13, y0 + 11, 6, 6, hex("#f2a7b8"), 2);
-  paper(x0 + 21, y0 + 3, 5, 5, hex("#9fdcc2"), 1);
-  paper(x0 + 20, y0 + 10, 7, 5, hex("#efe9dc"), 2);
-  b.dots([[x0 + 7, y0 + 3], [x0 + 16, y0 + 4], [x0 + 23, y0 + 3]], hex("#d0463c"));
-  b.dots([[x0 + 16, y0 + 11], [x0 + 23, y0 + 10]], hex("#4d7fd6"));
-}
-function outlet(b, x, y) {
-  b.R(x, y, x + 3, y + 3, hex("#d9d2c4")); b.row(y, x, x + 3, hex("#efe9dc")); b.col(x + 3, y + 1, y + 3, hex("#a59d8e"));
-  b.dots([[x + 1, y + 1], [x + 2, y + 1], [x + 1, y + 2], [x + 2, y + 2]], hex("#6b6253"));
-  b.row(y + 4, x + 1, x + 4, PANEL[0], 0.5);
-}
-// Variants: 0 a framed print, 1 the clock (its hands are drawn by the app: the real time), 2 a
-// screen with the team's dashboard, 3 a cork board. `lights` collects the city's lit windows (the
-// app dims a few of them now and then: wallLights).
-const CLOCK = { x: 105, y: 15, r: 7 };
+
+// Variants: 0 a framed print, 1 the clock, 2 a poster, 3 a pegboard and shelf, 4 a glass door
+// (in place of the left window) and the poster. `lights` collects
+// the city's lit windows (the app dims a few now and then: wallLights).
 function wall(variant, lights = []) {
   const b = new Art(W, H);
-  // Panels: dark wood, a little lighter low down (the lamps below); grooves every 30 px, their
-  // right lip catching the light from the left.
-  b.R(0, 0, W - 1, 37, PANEL[1]);
-  for (let x0 = 0; x0 < W; x0 += 30) { b.col(x0, 0, 37, PANEL[0]); b.col(x0 + 1, 0, 37, PANEL[3]); }
-  b.row(0, 0, W - 1, PANEL[0]);
-  b.row(1, 0, W - 1, PANEL[1]);
-  for (const wx of [14, 134]) {
-    // The frame (cool dark metal), the glass on the city, mullions with a lit left side, the sill.
-    b.R(wx, 3, wx + 61, 32, FRAME[1]);
-    b.row(3, wx, wx + 61, FRAME[2]); b.col(wx, 3, 32, FRAME[2]);              // outer edges toward the light
-    b.row(32, wx, wx + 61, FRAME[0]); b.col(wx + 61, 3, 32, FRAME[0]);
-    for (const l of skyline(b, wx + 2, 5, wx + 59, 30, wx + variant * 101)) lights.push(l);
-    for (const mx of [wx + 21, wx + 41]) b.col(mx, 5, 30, FRAME[1]);
-    b.row(17, wx + 2, wx + 59, FRAME[1]);
-    b.row(4, wx + 1, wx + 60, FRAME[0]); b.col(wx + 1, 4, 31, FRAME[0]);      // the inner reveal in shade
-    for (let i = 0; i < 6; i++) { b.set(wx + 5 + i, 14 - i, [255, 255, 255], 0.09); b.set(wx + 26 + i, 29 - i, [255, 255, 255], 0.07); }
-    if (variant >= 2 && wx === 134) blinds(b, wx + 2, 5, wx + 59, variant === 2 ? 14 : 19);
-    b.R(wx - 1, 33, wx + 62, 34, SILL[1]); b.row(33, wx - 1, wx + 62, SILL[3]); b.set(wx - 1, 33, SILL[2]);
-    b.row(35, wx, wx + 61, PANEL[0], 0.6);                                     // the sill's shadow on the wall
-    if (variant === 1) {
-      const px = wx + 50;
-      b.R(px, 29, px + 4, 32, CLAY[1]); b.row(29, px - 1, px + 5, CLAY[2]); b.col(px, 30, 32, CLAY[2]); b.col(px + 4, 30, 32, CLAY[0]);
-      b.dots([[px + 2, 25], [px + 1, 26], [px + 3, 26], [px, 27], [px + 2, 27], [px + 4, 27], [px + 1, 28], [px + 3, 28]], LEAF[2]);
-      b.dots([[px + 1, 26], [px, 27], [px + 2, 25]], LEAF[3]);
-      b.dots([[px + 4, 27], [px + 3, 28]], LEAF[1]);
-    }
+  // The wall: plum charcoal, a step darker in a band under the beam; panel seams every 60 px (the
+  // right lip catching the light from the left).
+  b.R(0, 3, W - 1, 43, PLUM[2]);
+  for (let y = 3; y <= 12; y++) for (let x = 0; x < W; x++) b.set(x, y, band(PLUM, 0.2 + (y - 3) * 0.022, x, y, 0.35));
+  for (let x0 = 0; x0 < W; x0 += 60) { b.col(x0 + 2, 3, 43, PLUM[1]); b.col(x0 + 3, 3, 43, PLUM[3]); }
+  // The ceiling beam.
+  b.row(0, 0, W - 1, FRAME[1]); b.row(1, 0, W - 1, FRAME[2]); b.row(2, 0, W - 1, FRAME[0]); b.row(3, 0, W - 1, PLUM[0], 0.8); b.row(4, 0, W - 1, PLUM[0], 0.35);
+  const lit = [];
+  for (const wx of WINDOWS) if (!(variant === 4 && wx === WINDOWS[0])) windowAt(b, wx, variant, lit);
+  for (const l of lit) lights.push(l);
+  if (variant === 0) { print(b, MID - 4); hangingPlant(b, 124, 16, 3); sillPlant(b, WINDOWS[1] + 52, WIN.y1, 7); }
+  else if (variant === 1) {
+    clockFace(b, CLOCK.x, CLOCK.y, CLOCK.r); sillPlant(b, WINDOWS[0] + 50, WIN.y1, 9);
+    // A floating shelf under the clock: a few books, one leaning, a small plant.
+    const sy = 35, x0 = MID - 13, x1 = MID + 13;
+    b.R(x0, sy, x1, sy + 1, WALNUT[2]); b.row(sy, x0, x1, WALNUT[4]); b.row(sy + 2, x0 + 1, x1, PLUM[0], 0.7);
+    ["#5a3a8e", "#a27a3c", "#3f5f8f", "#8a6ad0"].forEach((h, i) => { const R = fromHex(h, -0.1, 0.1, 3), x = x0 + 2 + i * 2, top = sy - 6 + (i % 2); b.R(x, top, x + 1, sy - 1, R[1]); b.col(x, top, sy - 1, R[2]); b.row(top, x, x + 1, R[2]); });
+    b.line(x0 + 10, sy - 1, x0 + 13, sy - 5, fromHex("#b0583a", -0.1, 0.1, 3)[1]);
+    sillPlant(b, x1 - 7, sy - 1, 19);
   }
-  const mid = 105;
-  if (variant === 0) {
-    // A framed print: the frame lit top-left, a mat, a small landscape, a glint on the glass.
-    b.R(mid - 9, 8, mid + 9, 24, SILL[1]);
-    b.row(8, mid - 9, mid + 9, SILL[3]); b.col(mid - 9, 8, 24, SILL[2]);
-    b.row(24, mid - 9, mid + 9, SILL[0]); b.col(mid + 9, 8, 24, SILL[0]);
-    b.R(mid - 7, 10, mid + 7, 22, hex("#c9b48a")); b.row(10, mid - 7, mid + 7, hex("#a8946c")); b.col(mid - 7, 10, 22, hex("#a8946c"));
-    const PIC = ramp(4, { hue: 205, shift: 20, sat: 0.3, light: [0.3, 0.62] });
-    for (let y = 12; y <= 20; y++) for (let x = mid - 5; x <= mid + 5; x++) b.set(x, y, band(PIC, 1 - (y - 12) / 9, x, y, 0.35));
-    b.dots([[mid + 2, 13], [mid + 3, 13], [mid + 1, 14], [mid + 2, 14], [mid + 3, 14], [mid + 4, 14], [mid + 2, 15], [mid + 3, 15]], hex("#e8b060"));
-    const HILL = ramp(3, { hue: 130, shift: 24, sat: 0.3, light: [0.22, 0.4] });
-    for (let x = mid - 5; x <= mid + 5; x++) { const top = 17 + Math.round(1.4 * Math.sin((x - mid) * 0.55)); for (let y = top; y <= 20; y++) b.set(x, y, HILL[y === top ? 2 : y < 19 ? 1 : 0]); }
-    b.set(mid - 4, 12, [255, 255, 255], 0.35); b.set(mid - 3, 11 + 0, [255, 255, 255], 0.0);
-  } else if (variant === 1) {
-    clockFace(b, CLOCK.x, CLOCK.y, CLOCK.r);
-  } else if (variant === 2) {
-    dashboard(b, mid);
-  } else {
-    corkBoard(b, mid);
-  }
-  // A power outlet low on the wall and, by the left window, a light switch (every room has them).
-  if (variant !== 1) outlet(b, variant === 3 ? 122 : 86, 31);
-  if (variant === 0 || variant === 3) { b.R(80, 17, 81, 20, hex("#d9d2c4")); b.row(17, 80, 81, hex("#efe9dc")); b.set(81, 20, hex("#a59d8e")); b.set(80, 18, hex("#bdb5a6")); }
-  // The baseboard: a lit molding, the board, its shadow where the floor starts.
-  b.row(36, 0, W - 1, PANEL[0], 0.5);
-  b.row(37, 0, W - 1, SILL[0]);
-  b.row(38, 0, W - 1, SILL[3]);
-  b.R(0, 39, W - 1, 41, SILL[1]);
-  b.row(39, 0, W - 1, SILL[2]);
-  b.row(42, 0, W - 1, PANEL[0]);
-  b.row(43, 0, W - 1, [16, 9, 7]);
+  else if (variant === 2) { poster(b, MID); hangingPlant(b, 206, 20, 11); }
+  else if (variant === 3) { pegboard(b, MID); sillPlant(b, WINDOWS[1] + 6, WIN.y1, 13); }
+  else { poster(b, MID + 4); hangingPlant(b, 206, 16, 17); }
+  // The chair rail, the wainscot (recessed panels: shade top-left, lit bottom-right), the baseboard.
+  b.row(44, 0, W - 1, WALNUT[1]); b.row(45, 0, W - 1, WALNUT[4]); b.row(46, 0, W - 1, WALNUT[2]);
+  b.R(0, 47, W - 1, 51, PLUM[1]);
+  for (let x0 = 2; x0 < W; x0 += 30) { b.row(48, x0, x0 + 26, PLUM[0]); b.col(x0, 48, 50, PLUM[0]); b.row(50, x0 + 1, x0 + 26, PLUM[2]); b.col(x0 + 26, 49, 50, PLUM[2]); }
+  b.row(52, 0, W - 1, WALNUT[3]); b.row(53, 0, W - 1, WALNUT[2]); b.row(54, 0, W - 1, WALNUT[0]); b.row(55, 0, W - 1, [18, 8, 6]);
+  if (variant === 4) door(b, WINDOWS[0] + 30);
+  pendant(b, LAMP);
   return b;
 }
-// The few city windows that go dark now and then (the app fades this in and out, slowly): the
-// building's own color over a quarter of the lit windows.
+// The few city windows that go dark now and then (the app shows this layer on some steps): the
+// building's own color over about a quarter of the lit windows.
 function wallLights(variant) {
   const lights = [], b = new Art(W, H);
   wall(variant, lights);
@@ -193,11 +266,4 @@ function wallLights(variant) {
   for (const [x, y, col] of lights) if (rnd() < 0.28) b.set(x, y, col);
   return b;
 }
-// The dashboard's newest point, lit (the app pulses it): a bright pixel and a soft ring.
-function dashLive() {
-  const b = new Art(W, H), x = 108, y = 13;
-  b.set(x, y, hex("#e8fffa"));
-  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) b.set(x + dx, y + dy, hex("#78e2d6"), 0.45);
-  return b;
-}
-module.exports = { wall, wallLights, dashLive, CLOCK, W, H };
+module.exports = { wall, wallLights, CLOCK, W, H, LAMP, WINDOWS, MID, hangingPlant, sillPlant, pendant };

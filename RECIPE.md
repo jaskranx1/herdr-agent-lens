@@ -232,12 +232,14 @@ logs), `agents.js` (per-agent settings and the screen reader),
   the agent window shows.
 - **One floor:** the office draws a single element as wide as the block (`on_size_change`,
   divided by `settings().zoom`) and as tall as its content or the block, whichever is taller,
-  inside a vertical scroll. `room()` tiles the back wall along the top (480 x 88 each, windows on
-  a night city, `wallAt(i)`: `wall-0` a print, `wall-1` the clock, second from the left so there
-  is one, then `wall-2` a team screen and `wall-3` a cork board, some windows' blinds half down)
-  and `office/floor.png` (480 x 384, planks) under everything; `FLOOR_BG` fills while tiles load.
-  The clock's face has no hands: `clockHands()` draws them as 2px squares (one art pixel each,
-  pixel-perfect lines: hour 3, minute 5, a red pin) at `CLOCK` from the time now; a timer draws
+  inside a vertical scroll. `room()` tiles the back wall along the top (480 x 112 each: a plum
+  wall, windows on a violet night city, black pendant lamps throwing warm light down the wall;
+  `wallAt(i)`: `wall-0` a print and a hanging plant, `wall-1` the clock over a small shelf,
+  second from the left so there is one, `wall-4` a glass door with an exit sign, `wall-3` a
+  pegboard, then `wall-0`, `wall-2` a "Design Build Grow" poster, `wall-3` again) and
+  `office/floor.png` (480 x 384, red-brown planks) under everything; `FLOOR_BG` fills while tiles
+  load. The clock's face has no hands: `clockHands()` draws them as 2px squares (one art pixel
+  each, pixel-perfect lines: hour 4, minute 6, a red pin) at `CLOCK` from the time now; a timer draws
   the office again 0.3 s after each new minute starts (also for the durations on labels and
   faces), in Lite mode too. No room boxes, no borders.
 - **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
@@ -248,13 +250,21 @@ logs), `agents.js` (per-agent settings and the screen reader),
   terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
   empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
   then always one free desk; the sign counts "2 agents · 1 terminal". The last row's free cells
-  hold props (`PROPS`: shelf, plant, rack, whiteboard, lamp, snake plant, coat rack; or a
-  two-cell meeting table / sofa). `place()` puts teams left to right with 56px between them and
+  hold props (`PROPS`: a low bookcase, a plant, the server rack, a coat rack, a snake plant;
+  each at most 58 art pixels tall so it never reaches the sign). `place()` puts teams left to right with 56px between them and
   wraps (32px between rows), from 28px margins under the wall.
-- **Corners:** a lounge, a kitchen (fridge, coffee, cooler), a library, a meeting corner and the
-  printer's corner (filing cabinet, printer, bin) (`CORNERS`), each at most once:
-  first in floor a row of teams leaves free on its right, then in rows of their own under the
-  last team, only as far as the block shows (they never make it scroll). Art only.
+- **Corners** (`CORNERS`, each once, in order): planning boards (a workflow whiteboard, a task
+  board); the kitchen (water dispenser, a counter with an espresso machine, jars, mugs and a
+  drinks fridge, a double fridge, a bin); the lounge (tall plant, purple sofa on a rug with a
+  coffee table, beanbag, floor lamp); the meeting table (sprint board, a table with six chairs and
+  a screen); the library (two tall bookcases, a floor lamp, a letter board, a cat asleep in its
+  bed); the copy corner (copier, filing cabinet, plant, lava lamp). `corners()` places them
+  piece by piece (12px apart in a set, 40px between sets): first in the floor a row of teams
+  leaves free on its right (a set may go on beside the next row), then in rows of their own under
+  the last team, spread down the floor the block shows (up to 120px apart); when they don't fit,
+  the floor grows and scrolls. Art only. Moving parts (`propArt`, never in Lite mode): the rack's
+  lights, steam over the espresso cup (`CUP_AT`), the cat breathing (`cat-breath`), the lava
+  lamp's blobs (`lava-flow`): see-through layers of only the pixels that change.
 - **Floating controls:** dark pills over the art (`pill()`): title with counts (top left), New
   project (top right), machines with Add machine (bottom left), Lite mode / Settings / Classic
   view (bottom right). Ids the tests use: `office-new-project`, `office-m-<name|local>`,
@@ -268,8 +278,8 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - **A workstation** is four layers in one 128 x 112 box: `chair-<color>.png` (the project's color
   as trim), `dev-<look>-<face>.png`, `desk-<n>.png` (lamp on; `desk-<n>-off.png` for a free desk),
   then the agent's logo on the monitor's plate (`PLATE`) and a bubble (`bubble-*.png`, `zzz.png`)
-  beside the head. The card's border is teal for the agent the window shows, softer teal for the
-  keyboard's desk.
+  beside the head. The card's border is lavender (`LAV`, the office's own accent) for the agent
+  the window shows, softer for the keyboard's desk; desks hover lavender too.
 - **People** (`store.js`, `localStorage("office.people")`): `{name, look, zone, seat, seen}` per
   agent address. Names are random human names and never imply a look; seats are stable; a
   restart hands its name and seat to the new address (`reserveSeat`). `LOOKS` in
@@ -290,9 +300,10 @@ logs), `agents.js` (per-agent settings and the screen reader),
   shows at four heights in turn, 2px apart, fainter as it rises; the needs-you bubble at three
   (a bob); a working face (thinking or tired) gets `glow-<look>-<face>` (the screen's light) at
   60%, and the same again on an irregular pattern (what the screen shows changes), turned by the
-  look; steam on desks 0, 2, 3 (`STEAM_AT`) and the kitchen's mug: `steam-0`, then `steam-1`;
-  the rack's `rack-leds-0` / `-1`; each wall tile's `wall-<n>-lights` (some city windows dark)
-  in 1 s steps, turned by the tile; `wall-2-live` blinks the team screen's newest point. A face
+  look; steam on desks 0, 2, 3 (`STEAM_AT`) and the espresso cup (`CUP_AT`): `steam-0`, then
+  `steam-1`; the rack's `rack-leds-0` / `-1`; each wall tile's `wall-<n>-lights` (some city
+  windows dark) in 1 s steps, turned by the tile; `cat-breath` (1 s in, 2 s out) and `lava-flow`
+  (4 s, 4 s) in 1 s steps; the title's needs-you light (`blink`, steady in Lite mode). A face
   change (`reactions()`) moves smoothly, for under a second: happy hops (`loop` top 0 to -6,
   420 ms, two hops), angry shakes (left ±2, 200 ms, 650 ms), a new agent rises in (drawn at +18px
   and 40% for one frame, then moved to 0 and 100% with 360 ms transitions); one `timer.after`
