@@ -66,14 +66,14 @@ function bookshelf() {
   rim(b, S);
   return finish(b, [26, 14, 7], [1, 37, 57, 0.55, 1]);
 }
-function rack() {
+function rack(ledsOut = []) {
   const rnd = P.rng(5), b = new Art(26, 58), M = MET;
   b.R(1, 2, 24, 55, M[0]); b.row(2, 1, 24, M[3]); b.col(1, 3, 55, M[2]); b.col(24, 3, 55, M[0]);
   b.R(3, 4, 22, 53, M[1]);
   const leds = [[88, 224, 139], [88, 224, 139], [79, 209, 193], [229, 178, 79], [47, 90, 62], [47, 90, 62]];
   for (let y = 4; y < 52; y += 4) {
     b.row(y, 4, 21, M[2]); b.row(y + 3, 3, 22, M[0]);                // each unit: a lit top edge, a gap
-    for (let x = 5; x < 12; x++) if (rnd() < 0.5) b.set(x, y + 1, leds[Math.floor(rnd() * leds.length)]);
+    for (let x = 5; x < 12; x++) if (rnd() < 0.5) { const col = leds[Math.floor(rnd() * leds.length)]; b.set(x, y + 1, col); ledsOut.push([x, y + 1, col]); }
     for (let x = 14; x < 21; x += 2) { b.set(x, y + 1, M[0]); b.set(x, y + 2, M[0]); }
   }
   b.dots([[3, 56], [4, 56], [21, 56], [22, 56]], M[0]);

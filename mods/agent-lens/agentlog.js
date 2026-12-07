@@ -29,15 +29,21 @@ function folders(cwd, h) {
 /** Forget which transcript a terminal used (after /clear, /resume…): the next look searches again. */
 export const forgetTranscript = (address) => FIND.delete(address);
 
-/** The session ID of the Claude Code process running in a terminal now: the terminal's foreground
- *  process, looked up in Claude Code's own registry (~/.claude/sessions/<pid>.json). null: unknown. */
-async function runningSession(address, on) {
+/** The Claude Code session running in a terminal now: the terminal's foreground process, looked up
+ *  in Claude Code's own registry (~/.claude/sessions/<pid>.json), and, unless it is `knownId`
+ *  (whose transcript the caller has), its transcript, searched in every project folder (the session
+ *  may have started in another one). One shell call. { id, file } (file null: not written yet or
+ *  known), or null: no session. */
+const SESSION = 'id=$(tr -d "\\n" 2>/dev/null < "$HOME/.claude/sessions/$1.json" | sed -n \'s/.*"sessionId"[[:space:]]*:[[:space:]]*"\\([A-Za-z0-9-]*\\)".*/\\1/p\'); '
+  + '[ -n "$id" ] || exit 0; printf "%s\\n" "$id"; [ "$id" = "$2" ] && exit 0; '
+  + 'for f in "$HOME"/.claude/projects/*/"$id".jsonl; do [ -f "$f" ] && printf %s "$f" && break; done; exit 0';
+async function runningSession(address, on, knownId = "") {
   try {
     const pid = JSON.parse((await hc(["get", address])).stdout).foreground?.pid;
     if (!Number.isInteger(pid)) return null;
-    const r = await exec("sh", ["-c", 'cat "$HOME/.claude/sessions/$1.json" 2>/dev/null', "sh", String(pid)], { on, timeout: 10000 });
-    const id = JSON.parse(r.stdout).sessionId;
-    return /^[A-Za-z0-9-]+$/.test(id ?? "") ? id : null;
+    const r = await exec("sh", ["-c", SESSION, "sh", String(pid), knownId], { on, timeout: 10000 });
+    const [id, file] = r.stdout.split("\n");
+    return /^[A-Za-z0-9-]+$/.test(id ?? "") ? { id, file: file?.trim() || null } : null;
   } catch { return null; }
 }
 
@@ -49,15 +55,12 @@ export async function findTranscript(agent, cwd, on) {
   // A miss is retried soon (a new session's log appears with its first message).
   const memo = FIND.get(agent.address);
   if (memo && Date.now() - memo.at < (memo.file ? 10000 : 3000) && memo.cwd === cwd) return memo.file ? memo : null;
-  const id = await runningSession(agent.address, on);
-  if (id) {
-    // Searched in every project folder: the session may have started in another one.
-    let file = null;
-    try {
-      const r = await exec("sh", ["-c", 'for f in "$HOME"/.claude/projects/*/"$1".jsonl; do [ -f "$f" ] && printf %s "$f" && break; done; exit 0', "sh", id], { on, timeout: 10000 });
-      file = r.stdout.trim() || null;
-    } catch { return null; }
-    const res = { at: Date.now(), cwd, file, how: file ? "session" : null };
+  // While the session is the same, its transcript is too: the folder search is skipped.
+  const known = memo?.how === "session" && memo.file ? memo.id : "";
+  const run = await runningSession(agent.address, on, known);
+  if (run) {
+    const file = run.id === known ? memo.file : run.file;
+    const res = { at: Date.now(), cwd, file, id: run.id, how: file ? "session" : null };
     FIND.set(agent.address, res);
     return file ? res : null;
   }

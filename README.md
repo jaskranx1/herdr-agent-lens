@@ -105,10 +105,15 @@ herdr-app do layout.switch --name agent-lens
 - **Pixel office:** the sidebar and the full-width terminal give way to one open office at
   night: a plank floor under a wall of windows on the city, a team of desks per project (its
   sign shows the name, machine, branch, how many agents and the most urgent state), and a
-  lounge, kitchen, library and meeting corner in the free floor. Developers keep their name and
-  desk across restarts (rename with F2 or the desk menu). Faces change with one short move,
-  never a loop; Lite mode keeps the office still. Arrows, Enter, F2, Shift+F10 and Esc work in
-  the office. All the pixel art is original, drawn in code by `extras/office-art`.
+  lounge, kitchen, library, meeting and printer corner in the free floor. The wall clock shows
+  the real time. Developers keep their name and desk across restarts (rename with F2 or the desk
+  menu). The office lives a little: a "…" that types while an agent works, a zzz over a sleeper,
+  a bob when one needs you, steam over hot drinks, the server rack's lights, city windows going
+  dark; a hop, a shake or an arrival when a face changes. It steps like a flip-book, natively:
+  Herdr draws the office again at most twice a second for it, and not at all while the office
+  isn't on screen; Lite mode keeps the office still. Arrows,
+  Enter, F2, Shift+F10 and Esc work in the office. All the pixel art is original, drawn in code
+  by `extras/office-art`.
 - **Terminals in the office:** the menu of a free desk or a team's **+** starts a **Terminal**
   as well as an agent, laid out like Herdr's own + menu (Terminal, a line, then the agents). A tab
   with no agent in it (a shell, a dev server) gets a desk of its own: lit, nobody in the chair, a
@@ -287,11 +292,15 @@ close its project in Herdr) when you're done.
 
 ## Lite mode (low-end laptops)
 
-Agent Lens has no looping animations at all (each one repaints the whole window every frame). Lite
-mode goes further: the working spinner stands still, the office's faces change without their
-little move, agents and git are checked about half as often, and long session logs are read
-from their last 1 MB instead of 3 MB. On a machine with 4 or
-fewer CPU cores or under 8 GB of memory it turns on by itself.
+Agent Lens has no looping animations (each one repaints the whole window about 30 times a
+second; only a face's little move in the office runs one, for under a second). The office's
+motion steps like a flip-book instead, at most twice a second: measured on a Mac, Herdr used
+13.7% of a core with the office moving, 11.1% with it still, and 30.9% when the same motion ran
+as loops. Lite mode goes further: the office stands still (no steam, lights or moving bubbles,
+faces change without their little move; the clock still keeps time), the working spinner stands
+still, agents and git are checked about half as often, and long session logs are read from
+their last 1 MB instead of 3 MB. On a machine with 4 or fewer CPU cores or under 8 GB of memory
+it turns on by itself.
 
 Turn it on or off with the **Lite mode** switch (bottom right of the office, or in the sidebar
 above Settings; "Auto" next to it means it's chosen for this computer), or from the command palette: **Agent Lens: Lite mode on /
@@ -371,8 +380,9 @@ from scratch. One mod (`mods/agent-lens/`), one role per layout block (`props.ro
 `agents` and `tabs` mods. The office is `office.js` (faces from `mood.js`, people from
 `store.js`), the agent window `ctx.js` (`openPopup`) and `sheet.js`, the rules `visibility.js`,
 the Editor `editor.js` and `finder.js`. The office's sprites are drawn by `extras/office-art`
-(Node 18+, no packages): run `node extras/office-art` to redraw `mods/agent-lens/office/*.png`,
-or `node extras/office-art preview.png` for a picture of an office.
+(Node 18+, no packages): run `node extras/office-art` to redraw `mods/agent-lens/office/*.png`
+(the sprites and the see-through layers the office animates), or `node extras/office-art
+preview.png` for a picture of an office.
 
 ## Credits and licenses
 
