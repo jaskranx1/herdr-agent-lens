@@ -221,7 +221,7 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - The design's Workspace switcher, Mission History, machine latency, "Auto mode" toggle and a
   separate agent composer have no Herdr equivalent and are left out.
 
-## Office view (`office.js`, `mood.js`, `store.js`, `extras/office-art.py`)
+## Office view (`office.js`, `mood.js`, `store.js`, `extras/office-art/`)
 
 - **Layout:** the `office` block (weight 1, min 320, radius 16, no border or fill) sits first in
   `work-body`. `setView("office")` (ctx.js) shows it and hides `sidebar` and `workbench-col`;
@@ -264,7 +264,7 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - **People** (`store.js`, `localStorage("office.people")`): `{name, look, zone, seat, seen}` per
   agent address. Names are random human names and never imply a look; seats are stable; a
   restart hands its name and seat to the new address (`reserveSeat`). `LOOKS` in
-  `office-art.py` is indexed by the stored `look`: append to it, never reorder.
+  `extras/office-art/people.js` is indexed by the stored `look`: append to it, never reorder.
 - **Faces** (`mood.js` `expressionOf`, `office.js` `faceOf`): thinking while working, happy when
   done, angry when it needs you or a command failed, tired after 45 minutes or near a context or
   plan limit (`limits.js`), sleeping when idle (away after 30 minutes). The same face and words
@@ -275,12 +275,20 @@ logs), `agents.js` (per-agent settings and the screen reader),
   opens the agent or terminal (or, with the window open, hands the keyboard to it), F2 renames
   (a terminal: its tab), Shift+F10 or the menu key opens the desk menu (a terminal: Herdr's tab
   menu), Esc closes the agent window, else clears the selection.
-- **Art:** `python3 extras/office-art.py [preview.png]` (Pillow) writes every sprite. Each art
-  pixel is a 4 x 4 block of device pixels shown at 2 logical px (`PX` in office.js): one to one on
-  a 2x screen, exactly half on a 1x one. A workstation is 64 x 56 art px; `DEV_AT`, `MONITOR` and
-  `PLATE` in the script must match `PLATE` and the "+" position in office.js. Portraits for the
-  window's head are 24 x 24 crops (shown 48 x 48). Everything is original, drawn with rects,
-  lines and dots: no game or asset-pack art.
+- **Art:** `node extras/office-art [preview.png]` (Node 18+, no packages) writes every sprite,
+  with the [codixel](https://github.com/mankidev/codixel) core vendored in `extras/codixel/`
+  (MIT). The look: one light for the whole room, from the top left; a hue-shifted ramp per
+  material (darks lean cool, lights warm, all muted); round things shaded round, flat things toned
+  by their own structure (plank seams, panels, book spines, a rug's pattern); dither only in a
+  thin strip where two bands meet; outlines from each part's own dark, lighter toward the light;
+  shadows and lamp or screen light see-through. The people keep the shapes and faces they were
+  first drawn with (`people.js` was ported from the first art script and checked pixel for
+  pixel); `refined()` shades them. Each art pixel is a 4 x 4 block of device pixels shown at 2
+  logical px (`PX` in office.js): one to one on a 2x screen, exactly half on a 1x one. A
+  workstation is 64 x 56 art px; `DEV_AT` (people.js), `MONITOR` and `PLATE` (workstation.js)
+  must match `PLATE` and the "+" position in office.js. Portraits for the window's head are
+  24 x 24 crops (shown 48 x 48). `FLOOR_BG` in office.js is the floor tile's average color.
+  Everything is original and drawn in code: no game or asset-pack art.
 
 ## The agent window (`ctx.js` `openPopup`, `sheet.js`)
 

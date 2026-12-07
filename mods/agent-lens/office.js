@@ -6,8 +6,8 @@
 // under the desk. Free desks (their lamp off) start agents. Clicking a developer opens the agent
 // window over the office (ctx.js openPopup: Terminal, Understand, Activity).
 //
-// The art is original, drawn pixel by pixel by extras/office-art.py (office/*.png, shown at 2 px
-// per art pixel). Motion: none in Lite mode; otherwise one short move when a face changes, never
+// The art is original, drawn in code by extras/office-art (office/*.png, shown at 2 px per art
+// pixel). Motion: none in Lite mode; otherwise one short move when a face changes, never
 // a loop. Nothing blinks.
 //
 // Roles: "office" (the view); overlays opened from it: { officeMenu }, { officeNew },
@@ -43,9 +43,9 @@ const WALL_H = 44 * PX;      // the back wall along the office's top (office/wal
 const WALL_W = 240 * PX;
 const FLOOR_W = 240 * PX;    // one floor tile (office/floor.png), repeated under everything
 const FLOOR_H = 192 * PX;
-const FLOOR_BG = "#3e261a";  // the planks' color, under the tiles while they load
+const FLOOR_BG = "#3e271f";  // the planks' color, under the tiles while they load
 const BAR_ROOM = 76;         // below the last team: the floating bar's room
-// On the monitor's back (extras/office-art.py PLATE): where the agent's logo goes.
+// On the monitor's back (extras/office-art/workstation.js PLATE): where the agent's logo goes.
 const PLATE = { left: 28 * PX, top: 32 * PX, w: 8 * PX, h: 6 * PX };
 // Props for a team's free cells: [sprite, art width, art height]; the wide ones take two cells.
 const PROPS = [["shelf", 38, 58], ["plant", 34, 52], ["rack", 26, 58], ["whiteboard", 46, 56], ["lamp", 22, 58]];
