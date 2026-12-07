@@ -193,8 +193,10 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   (`--tools Read,Grep,Glob`, hooks off, no session saved), labelled AI-generated.
 - Activity, Session and Details read the agent's Claude Code transcript
   (`~/.claude/projects/<folder>/<session>.jsonl`, found by the running session's ID: `hc get`
-  gives the terminal's foreground pid, `~/.claude/sessions/<pid>.json` its `sessionId`; if that
-  is unknown, matched by the session title only, never just the newest in the folder). Other agents show "Not reported by this agent".
+  gives the terminal's foreground pid, `~/.claude/sessions/<pid>.json` its `sessionId`, and one
+  shell call reads it and finds the transcript in any project folder, skipping that search while
+  the session is the one already found; if that is unknown, matched by the session title only,
+  never just the newest in the folder). Other agents show "Not reported by this agent".
 
 ## Built from
 
@@ -230,9 +232,14 @@ logs), `agents.js` (per-agent settings and the screen reader),
   the agent window shows.
 - **One floor:** the office draws a single element as wide as the block (`on_size_change`,
   divided by `settings().zoom`) and as tall as its content or the block, whichever is taller,
-  inside a vertical scroll. `room()` tiles `office/wall-0.png` / `wall-1.png` (480 x 88, windows on
-  a night city, a print or a clock) along the top and `office/floor.png` (480 x 384, planks)
-  under everything; `FLOOR_BG` fills while tiles load. No room boxes, no borders.
+  inside a vertical scroll. `room()` tiles the back wall along the top (480 x 88 each, windows on
+  a night city, `wallAt(i)`: `wall-0` a print, `wall-1` the clock, second from the left so there
+  is one, then `wall-2` a team screen and `wall-3` a cork board, some windows' blinds half down)
+  and `office/floor.png` (480 x 384, planks) under everything; `FLOOR_BG` fills while tiles load.
+  The clock's face has no hands: `clockHands()` draws them as 2px squares (one art pixel each,
+  pixel-perfect lines: hour 3, minute 5, a red pin) at `CLOCK` from the time now; a timer draws
+  the office again 0.3 s after each new minute starts (also for the durations on labels and
+  faces), in Lite mode too. No room boxes, no borders.
 - **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
   and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
   status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
@@ -241,9 +248,11 @@ logs), `agents.js` (per-agent settings and the screen reader),
   terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
   empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
   then always one free desk; the sign counts "2 agents · 1 terminal". The last row's free cells
-  hold props (`PROPS`, or a two-cell meeting table / sofa). `place()` puts teams left to right
-  with 56px between them and wraps (34px between rows), from 28px margins under the wall.
-- **Corners:** a lounge, a kitchen, a library and a meeting corner (`CORNERS`), each at most once:
+  hold props (`PROPS`: shelf, plant, rack, whiteboard, lamp, snake plant, coat rack; or a
+  two-cell meeting table / sofa). `place()` puts teams left to right with 56px between them and
+  wraps (32px between rows), from 28px margins under the wall.
+- **Corners:** a lounge, a kitchen (fridge, coffee, cooler), a library, a meeting corner and the
+  printer's corner (filing cabinet, printer, bin) (`CORNERS`), each at most once:
   first in floor a row of teams leaves free on its right, then in rows of their own under the
   last team, only as far as the block shows (they never make it scroll). Art only.
 - **Floating controls:** dark pills over the art (`pill()`): title with counts (top left), New
@@ -269,8 +278,25 @@ logs), `agents.js` (per-agent settings and the screen reader),
   done, angry when it needs you or a command failed, tired after 45 minutes or near a context or
   plan limit (`limits.js`), sleeping when idle (away after 30 minutes). The same face and words
   show in the agent window's head.
-- **Motion:** one short move per face change (`MOVES`: a hop, a shake, dots filling in; frames
-  every 70 ms, then nothing). None in Lite mode. Nothing loops, nothing blinks.
+- **Motion:** none in Lite mode (`lite()` is read in `render`). The scene steps like a flip-book,
+  never with a loop: a gpui `loop` draws the whole window about 30 times a second while it shows
+  (measured with the office open: Herdr at 30.9% of a core with loops, 13.7% stepped, 11.1%
+  still). `flip(pic, w, h, pattern, step)` puts a picture after a run of text in a clipped box of
+  its own size; `frames()` steps that text natively (render never runs for it; one clock for
+  every view, so steps line up and survive redraws) between "" (the picture shows) and a run of
+  invisible "M"s wider than the box (it pushes the picture out). Steps are `STEP` (500 ms) or
+  twice that, so Herdr draws the office at most twice a second. `FLIPS` ("#" shown): a "…"
+  bubble is `bubble-think-1` with `think-dot-2` / `-3` coming in (one dot, two, three); the zzz
+  shows at four heights in turn, 2px apart, fainter as it rises; the needs-you bubble at three
+  (a bob); a working face (thinking or tired) gets `glow-<look>-<face>` (the screen's light) at
+  60%, and the same again on an irregular pattern (what the screen shows changes), turned by the
+  look; steam on desks 0, 2, 3 (`STEAM_AT`) and the kitchen's mug: `steam-0`, then `steam-1`;
+  the rack's `rack-leds-0` / `-1`; each wall tile's `wall-<n>-lights` (some city windows dark)
+  in 1 s steps, turned by the tile; `wall-2-live` blinks the team screen's newest point. A face
+  change (`reactions()`) moves smoothly, for under a second: happy hops (`loop` top 0 to -6,
+  420 ms, two hops), angry shakes (left ±2, 200 ms, 650 ms), a new agent rises in (drawn at +18px
+  and 40% for one frame, then moved to 0 and 100% with 360 ms transitions); one `timer.after`
+  ends a hop or a shake. No blinks: a short close needs a step of its own.
 - **Keyboard** (the office takes focus on click): arrows move over desks in reading order, Enter
   opens the agent or terminal (or, with the window open, hands the keyboard to it), F2 renames
   (a terminal: its tab), Shift+F10 or the menu key opens the desk menu (a terminal: Herdr's tab
@@ -621,8 +647,9 @@ mode bar copy's `nextCommand()`); the choice is `shared("lens.lite")`. Automatic
 it on when the machine has 4 or fewer CPU cores or under 8 GB of memory (`lens.lowEnd`, read once
 per start with `sysctl` on macOS, `nproc` and `/proc/meminfo` on Linux). Lite mode:
 
-- The one animation left, the stepped ✻ spinner (every 260 ms; `frames`, one shared clock), shows
-  a fixed ✻, and meters jump instead of sliding. Nothing loops in either mode: `loop` and `spin`
+- The stepped ✻ spinner (every 260 ms; `frames`, one shared clock) shows a fixed ✻, the office
+  stands still (no flips, no reactions), and meters jump instead of sliding. Nothing loops in
+  either mode (an office reaction runs a `loop` for under a second): `loop` and `spin`
   repaint the whole window ~30 times a second while drawn (status dots, "breathing" lines and the
   crew's spinning ring kept Herdr at 50–86% of a core with a big repository open).
 - Polls run about half as often (`skipTick`, `age()`): the Build view every 2 s (a pending

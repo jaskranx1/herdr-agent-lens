@@ -83,10 +83,10 @@ export class SheetHead {
       .tooltip(`${name}: ${f.label}. ${f.detail}`)
       .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none() : agentGlyph(c, a.program, 20));
 
-    const who = v_flex().flex_1().min_w(0).gap(3)
+    const who = v_flex().flex_1().min_w(0).gap(4)
       .child(h_flex().min_w(0).gap(10).items_center()
-        .child(div().flex_none().max_w(160).truncate().text_size(14).font_weight(600).text_color(c.fg).child(name))
-        .child(h_flex().id("sheet-status").min_w(0).gap(6).items_center().text_size(12.5).text_color(tone)
+        .child(div().flex_none().max_w(160).truncate().text_size(14).font_weight(500).text_color(c.fg).child(name))
+        .child(h_flex().id("sheet-status").min_w(0).gap(6).items_center().text_size(13).text_color(tone)
           .tooltip(f.detail)
           .child(dot(tone))
           .child(div().truncate().child(f.label))))
@@ -95,7 +95,7 @@ export class SheetHead {
         .child(div().flex_none().max_w(140).truncate().child(zoneName(zone) || "No project"))
         .when(Boolean(zone?.machine), (e) => e.child(div().flex_none().text_color(A(c.fg3, 0.6)).child("·")).child(h_flex().flex_none().gap(4).items_center().child(ic("server", 11, c.fg3)).child(zone.machine)))
         .child(div().flex_none().text_color(A(c.fg3, 0.6)).child("·"))
-        .child(h_flex().min_w(0).gap(5).items_center().child(agentGlyph(c, a.program, 12, c.fg3)).child(div().truncate().child(a.program?.name ?? "Agent"))));
+        .child(h_flex().min_w(0).gap(6).items_center().child(agentGlyph(c, a.program, 12, c.fg3)).child(div().truncate().child(a.program?.name ?? "Agent"))));
 
     // The desk menu's actions (office.js), each with its rule and reason (visibility.js).
     const st = canStop(a);

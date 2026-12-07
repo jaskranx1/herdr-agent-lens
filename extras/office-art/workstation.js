@@ -107,6 +107,27 @@ function desk(variant, litUp = true) {
     cyl(b, 15, 17, 39, 45, MON, { lo: 0.25 });
     b.dots([[15, 36], [15, 37], [15, 38]], hex("#e0b050")); b.dots([[16, 35], [16, 36], [16, 37], [16, 38]], hex("#5b8def")); b.dots([[17, 37], [17, 38]], hex("#d9649a"));
   }
+  // More of their things: notes stuck to the screen's edge, headphones, a bottle of water, a
+  // takeaway coffee.
+  if (variant === 0) {
+    b.dots([[42, 31], [42, 32], [42, 33], [43, 31], [43, 32]], hex("#f1d36b")); b.set(43, 33, hex("#c9a94a"));
+    b.dots([[42, 36], [42, 37], [43, 36]], hex("#f2a7b8"));
+  } else if (variant === 1) {
+    // Headphones lying on the desk: the band's arc, two cups (lit on their tops), the cushions.
+    const HP = ramp(5, { hue: 214, shift: 10, sat: 0.14, satDrop: 0.3, light: [0.16, 0.62] });
+    b.dots([[38, 42], [39, 41], [40, 41], [41, 41], [42, 42]], HP[3]); b.set(39, 41, HP[4]);
+    for (const cx0 of [37, 42]) { b.R(cx0, 43, cx0 + 1, 45, HP[2]); b.row(43, cx0, cx0 + 1, HP[3]); b.set(cx0 + 1, 45, HP[1]); }
+    b.dots([[38, 44], [42, 44]], HP[0]);
+  } else if (variant === 2) {
+    const WT = ramp(4, { hue: 196, shift: 14, sat: 0.38, light: [0.36, 0.78] });
+    cyl(b, 19, 21, 37, 45, WT, { strip: 0 }); b.row(37, 19, 21, WT[3]);
+    b.R(19, 35, 21, 36, hex("#2b3640")); b.set(19, 35, hex("#4a5a68"));
+    b.col(19, 39, 44, [255, 255, 255], 0.35);
+  } else {
+    cyl(b, 38, 41, 40, 45, CREAM, { strip: 0 });
+    b.R(38, 42, 41, 43, hex("#8a5a34")); b.row(42, 38, 41, hex("#a56d40"));
+    b.row(39, 37, 42, hex("#ece6da")); b.row(38, 38, 41, hex("#d6cfc2"));
+  }
   rim(b, WOOD); rim(b, BRASS); rim(b, MON);
   selout(b, { deep: INK, lit: 0.26, dark: 0.12 }); closeHoles(b, INK);
   shadow(b, 2, 61, 55, 0.55, 1);
@@ -118,4 +139,6 @@ function desk(variant, litUp = true) {
   }
   return b;
 }
-module.exports = { chair, desk, CHAIR_COLORS, WS_W, WS_H, MONITOR, PLATE };
+// Where a hot drink stands on each desk (its rim's centre, art px): the app's steam rises there.
+const STEAM_AT = { 0: [7.5, 39], 2: [16, 40], 3: [39.5, 38] };
+module.exports = { chair, desk, CHAIR_COLORS, STEAM_AT, WS_W, WS_H, MONITOR, PLATE };
