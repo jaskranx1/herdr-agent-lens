@@ -8,11 +8,18 @@ import { h_flex, v_flex, InputState, Input, Popover, Popup } from "gpui-base";
 import { checking, run, pickFolder, shared, layout } from "herdr";
 import { C, A, F, ic, find, glass, badge, button, iconButton, segmented, emptyState, plusMinus, ago, splitPath, stop, skeleton, breathe, details } from "./kit.js";
 import { humanizeGit, humanizeError } from "./humanize.js";
-import { panelOpen, panelChild, setMode, activeContext } from "./ctx.js";
-import { selectFile } from "./store.js";
+import { panelOpen, panelChild, setMode, activeContext, mode } from "./ctx.js";
+import { selectFile, selectedFile } from "./store.js";
 import { age } from "./perf.js";
 import { sync, refreshSync, pollSync, syncState, unsafeRoot, riskyFiles, isStaged, isUnstaged, isConflict, loadLog, moreLog, setLogScope, detailOf, loadBranches, loadPr, loadStashes, loadPrs, listOf, ghUrl, openUrl, act, checkGhAuth, repoNameFor, homeLike, validRemoteUrl, MAX_LOG } from "./gitsync.js";
 import { graphCell, graphContinue, laneTint, ROW_H } from "./graph.js";
+import { gitIdle, canCommit, canPush, canContinue } from "./visibility.js";
+
+/** A control's rule (visibility.js): when it's off, its tooltip says why. */
+const withWhy = (el, r) => (r?.disabled && r.why ? el.tooltip(r.why) : el);
+
+/** What the panel says while an action runs (the Commit button's label, the off controls' tooltips). */
+const BUSY_LABEL = { commit: "Committing…", "commit-push": "Committing & Pushing…", "commit-sync": "Committing & Syncing…", sync: "Syncing…", push: "Pushing…", pull: "Pulling…", rebase: "Pulling…", fetch: "Fetching…", stage: "Staging…", unstage: "Unstaging…", discard: "Discarding…", "commit-amend": "Amending…", undo: "Undoing…", merge: "Merging…", "rebase-onto": "Rebasing…", abort: "Aborting…", continue: "Continuing…", resolve: "Resolving…", stash: "Stashing…", "stash-apply": "Applying stash…", "stash-pop": "Popping stash…", "stash-drop": "Dropping stash…", "stash-clear": "Dropping stashes…", "create-from": "Creating branch…", rename: "Renaming…", "delete-force": "Deleting…", "delete-remote": "Deleting…", "remote-add": "Adding remote…", "remote-remove": "Removing remote…", "fetch-from": "Fetching…", "pull-from": "Pulling…", "push-to": "Pushing…", "push-force": "Force-pushing…", tag: "Tagging…", "tag-delete": "Deleting tag…", "tag-delete-remote": "Deleting tag…", "push-tags": "Pushing tags…", "checkout-commit": "Checking out…", "cherry-pick": "Cherry-picking…", revert: "Reverting…", "pr-checkout": "Checking out PR…", clone: "Cloning…", init: "Initializing…", switch: "Switching…", track: "Checking out…", create: "Creating branch…", delete: "Deleting…" };
 
 const visible = () => panelOpen() && panelChild() === "changes";
 const SECTIONS = { merge: true, staged: true, changes: true, graph: true, branches: false, stashes: false, github: false };
@@ -63,6 +70,8 @@ export class GitPanel {
     this.menu = false; // the commit button's ▾ menu
     this.msg = InputState.new({ placeholder: "Message (Enter to commit)" });
     this.msg.on("submit", (_e, cx) => this.main(cx));
+    this.msgEmpty = true;
+    this.msg.on("change", (_e, cx) => { const e = !this.msg.value().trim(); if (e !== this.msgEmpty) { this.msgEmpty = e; cx.notify(); } });
     this.branch = InputState.new({ placeholder: "Create new branch…" });
     this.branch.on("submit", (_e, cx) => this.create(cx));
     // Publishing a repository that has no remote yet.
@@ -169,6 +178,13 @@ export class GitPanel {
     // Hidden (another panel tab, or the panel closed): nothing to build.
     if (!visible() && !checking()) return div().size_full().bg(c.side);
     refreshSync(cx, age(3000));
+    // A file pointed at from elsewhere ("Show in Git panel"): unfold the file sections once, so
+    // its highlighted row is in view.
+    const rv = shared("lens.gitReveal");
+    if (rv && rv.at !== this.revealSeen) {
+      this.revealSeen = rv.at;
+      if (Date.now() - rv.at < 30000) for (const k of ["merge", "staged", "changes"]) this.sec[k] = true;
+    }
     // A "Git: …" command from the palette (main.js), taken once. It waits for this folder's first
     // read and for an action already running: run before those, it was dropped without a word
     // (Git: Fetch did nothing when the panel hadn't been open yet).
@@ -229,7 +245,12 @@ export class GitPanel {
 
   titleBar(c, cx) {
     const S = sync(), st = S.st, busy = Boolean(S.busy);
-    const tool = (id, icon, label, on, enabled = true) => iconButton(c, id, icon, (_e, cx) => { if (enabled && !busy) on(cx); }, { size: 24, iconSize: 14, label });
+    // Off while another git action runs (or when its rule says so, visibility.js): dimmed, and
+    // the tooltip says why.
+    const idle = gitIdle(busy ? BUSY_LABEL[S.busy] ?? "working…" : null);
+    const tool = (id, icon, label, on, r = idle) => iconButton(c, id, icon, (_e, cx) => { if (!r.disabled && !busy) on(cx); }, { size: 24, iconSize: 14, label: r.disabled ? r.why : label })
+      .when(r.disabled, (e) => e.opacity(0.45).cursor_default());
+    const push = canPush({ remotes: S.remotes.length, detached: st?.detached, commits: Boolean(st?.oid), busy: idle.disabled ? BUSY_LABEL[S.busy] ?? "working…" : null });
     const ready = st && !S.error && !unsafeRoot();
     const bar = h_flex().flex_none().h(32).pl(14).pr(8).gap(2).items_center()
       .child(div().flex_1().text_size(12).font_weight(500).text_color(c.fg2).child("Source control"))
@@ -237,7 +258,7 @@ export class GitPanel {
       .when(ready && S.remotes.length > 0, (e) => e
         .child(tool("lens-git-t-fetch", "refresh-cw", `Fetch (check ${S.gh ? "GitHub" : "the remote"} for new commits)`, (cx) => act(cx, "fetch")))
         .when(Boolean(st.upstream) && !st.gone, (x) => x.child(tool("lens-git-t-pull", "arrow-down", st.behind ? `Pull ${st.behind}` : "Pull", (cx) => act(cx, st.ahead && st.behind ? "rebase" : "pull"))))
-        .when(!st.detached && Boolean(st.oid), (x) => x.child(tool("lens-git-t-push", "arrow-up", st.upstream && !st.gone ? (st.ahead ? `Push ${st.ahead}` : "Push") : "Publish branch", (cx) => act(cx, "push")))))
+        .when(push.show && Boolean(st.oid), (x) => x.child(tool("lens-git-t-push", "arrow-up", st.upstream && !st.gone ? (st.ahead ? `Push ${st.ahead}` : "Push") : "Publish branch", (cx) => act(cx, "push"), push))))
       .child(this.moreButton(c, cx));
     // The branch, like VS Code's status bar item: click to pick a branch to switch to (and the
     // Branches list opens below). It used to only open that list, so with the list already open a
@@ -297,10 +318,14 @@ export class GitPanel {
     const S = sync(), st = S.st, busy = S.busy;
     const p = this.primary();
     const off = p.off || Boolean(busy);
-    const busyLabel = { commit: "Committing…", "commit-push": "Committing & Pushing…", "commit-sync": "Committing & Syncing…", sync: "Syncing…", push: "Pushing…", pull: "Pulling…", rebase: "Pulling…", fetch: "Fetching…", stage: "Staging…", unstage: "Unstaging…", discard: "Discarding…", "commit-amend": "Amending…", undo: "Undoing…", merge: "Merging…", "rebase-onto": "Rebasing…", abort: "Aborting…", continue: "Continuing…", resolve: "Resolving…", stash: "Stashing…", "stash-apply": "Applying stash…", "stash-pop": "Popping stash…", "stash-drop": "Dropping stash…", "stash-clear": "Dropping stashes…", "create-from": "Creating branch…", rename: "Renaming…", "delete-force": "Deleting…", "delete-remote": "Deleting…", "remote-add": "Adding remote…", "remote-remove": "Removing remote…", "fetch-from": "Fetching…", "pull-from": "Pulling…", "push-to": "Pushing…", "push-force": "Force-pushing…", tag: "Tagging…", "tag-delete": "Deleting tag…", "tag-delete-remote": "Deleting tag…", "push-tags": "Pushing tags…", "checkout-commit": "Checking out…", "cherry-pick": "Cherry-picking…", revert: "Reverting…", "pr-checkout": "Checking out PR…", clone: "Cloning…", init: "Initializing…", switch: "Switching…", track: "Checking out…", create: "Creating branch…", delete: "Deleting…" }[busy];
+    const risky0 = p.commit && st.files.length ? riskyFiles(this.going()).length : 0;
+    const why = p.commit ? canCommit({ files: st.files.length, held: risky0, message: this.msg.value(), busy: busy ? BUSY_LABEL[busy] ?? "working…" : null })
+      : busy ? gitIdle(BUSY_LABEL[busy] ?? "working…") : p.off ? { disabled: true, why: "Nothing to commit: no changed files" } : { disabled: false, why: null };
+    const mainOff = off || why.disabled;
+    const busyLabel = BUSY_LABEL[busy];
     const fg = c.solidFg;
-    const half = (id) => h_flex().id(id).h_full().items_center().justify_center()
-      .when(!off, (e) => e.cursor_pointer().hover((s) => s.bg(A("#000000", 0.08))));
+    const half = (id, dis = off) => h_flex().id(id).h_full().items_center().justify_center()
+      .when(!dis, (e) => e.cursor_pointer().hover((s) => s.bg(A("#000000", 0.08))));
     const hasRemote = S.remotes.length > 0 && !st.detached;
     const anyStaged = st.files.some(isStaged);
     // VS Code's Commit button menu, floating under the ▾ (a Popover: it takes no room, outside
@@ -324,12 +349,13 @@ export class GitPanel {
         .child(item("lens-git-m-amend-a", "pencil", "Commit All (Amend)", (cx) => this.commit(cx, "commit-amend", { only: "all" }))));
     const chevron = half("lens-git-menu").w(32).h(32).child(ic("chevron-down", 13));
     const btn = h_flex().h(32).rounded(10).overflow_hidden()
-      .bg(off ? c.w(0.06) : c.solid).text_color(off ? c.fg3 : fg).text_size(13).font_weight(500)
-      .child(half("lens-git-main").flex_1().gap(6).on_mouse_down("left", stop)
-        .when(!off, (e) => e.on_click((_e, cx) => { this.menu = false; p.run(cx); }))
+      .bg(mainOff ? c.w(0.06) : c.solid).text_color(mainOff ? c.fg3 : fg).text_size(13).font_weight(500)
+      .child(half("lens-git-main", mainOff).flex_1().gap(6).on_mouse_down("left", stop)
+        .when(Boolean(why.disabled && why.why), (e) => e.tooltip(why.why))
+        .when(!mainOff, (e) => e.on_click((_e, cx) => { this.menu = false; p.run(cx); }))
         .child(ic(p.icon, 14)).child(busyLabel ?? p.label))
       .when(Boolean(p.menu), (e) => e
-        .child(div().w(1).h(16).bg(off ? c.w(0.08) : A(fg, 0.25)))
+        .child(div().w(1).h(16).bg(mainOff ? c.w(0.08) : A(fg, 0.25)))
         .child(off ? chevron : Popover.new("lens-git-commit-pop").anchor("top_right").open(Boolean(this.menu))
           .on_open_change((open, cx) => { this.menu = open; cx.notify(); })
           .trigger(chevron)
@@ -337,14 +363,15 @@ export class GitPanel {
     const risky = st.files.length ? riskyFiles(this.going()) : [];
     const staged = st.files.some(isStaged);
     const opName = { merge: "Merge", rebase: "Rebase", "cherry-pick": "Cherry-pick", revert: "Revert" }[S.op];
+    const cont = canContinue({ conflicts: st.files.filter(isConflict).length, busy: busy ? BUSY_LABEL[busy] ?? "working…" : null });
     const opBox = S.op && this.statusCard(c, {
       col: c.warning, icon: "git-merge", title: `${opName} in progress`,
       body: st.files.some(isConflict)
         ? "Fix each file under Merge Changes (keep the current or incoming version, or edit it), stage it, then Continue."
         : "Conflicts are resolved. Continue to finish, or Abort to go back to how things were.",
       actions: [
-        button(c, "lens-git-op-continue", "primary", [ic("check", 13), `Continue ${opName}`], (_e, cx) => act(cx, "continue"), { disabled: Boolean(busy) || st.files.some(isConflict) }),
-        button(c, "lens-git-op-abort", "secondary", `Abort ${opName}`, (_e, cx) => act(cx, "abort"), { disabled: Boolean(busy) }),
+        withWhy(button(c, "lens-git-op-continue", "primary", [ic("check", 13), `Continue ${opName}`], (_e, cx) => act(cx, "continue"), { disabled: cont.disabled }), cont),
+        withWhy(button(c, "lens-git-op-abort", "secondary", `Abort ${opName}`, (_e, cx) => act(cx, "abort"), { disabled: Boolean(busy) }), gitIdle(busy ? BUSY_LABEL[busy] ?? "working…" : null)),
       ],
     });
     return v_flex().px(12).pt(2).pb(12).gap(8)
@@ -386,7 +413,7 @@ export class GitPanel {
     const again = { fetch: "Fetch again", pull: "Pull again", push: "Push again" }[m.retry];
     const actions = [];
     if (m.retry === "rebase") actions.push(button(c, "lens-git-rebase", "warm", "Pull with rebase", (_e, cx) => act(cx, "rebase")));
-    if (again && err) actions.push(button(c, "lens-git-retry", "secondary", again, (_e, cx) => act(cx, m.retry), { disabled: Boolean(sync().busy) }));
+    if (again && err) actions.push(withWhy(button(c, "lens-git-retry", "secondary", again, (_e, cx) => act(cx, m.retry), { disabled: Boolean(sync().busy) }), gitIdle(sync().busy ? BUSY_LABEL[sync().busy] ?? "working…" : null)));
     if (m.action) actions.push(button(c, "lens-git-msg-act", "secondary", m.action.label, (_e, cx) => act(cx, m.action.what, m.action.opts)));
     // After Clone: VS Code's "Would you like to open the cloned repository?"
     if (m.open) {
@@ -491,10 +518,14 @@ export class GitPanel {
       ];
     let nameEl = div().flex_none().max_w(180).truncate().text_size(13).text_color(s.col).child(folder ? `${name}/` : name);
     if (s.gone) nameEl = nameEl.line_through();
+    // The selected file (clicked, or pointed at from another view), as VS Code marks it: plain
+    // while its change is open in Changes, fainter otherwise.
+    const picked = Boolean(S.root) && selectedFile(S.root) === f.path.replace(/\/$/, "");
     return h_flex().id(`lens-gf-${where}-${i}`).h(22).pl(24).pr(8).gap(6).items_center().cursor_pointer()
-      .hover((x) => x.bg(c.w(0.04)))
+      .when(picked, (x) => x.bg(mode() === "review" ? c.selected : c.w(0.05)))
+      .hover((x) => x.bg(picked && mode() === "review" ? c.selected : c.w(0.04)))
       .on_hover((h, cx) => this.setHover(h, key, cx))
-      .tooltip(`${f.path} • ${s.label}`)
+      .tooltip(`${f.path} • ${s.label}${where === "merge" ? " · click to merge it" : " · click to see the change"}`)
       .on_click(() => { if (S.root) selectFile(S.root, f.path.replace(/\/$/, "")); setMode("review"); })
       .child(fileIcon(c, f.path))
       .child(nameEl)
@@ -643,7 +674,7 @@ export class GitPanel {
     const create = h_flex().pl(24).pr(8).py(4).gap(6)
       .child(div().id("lens-git-branch-name").flex_1().min_w(0).h(26).px(8).flex().items_center().rounded(4).border(1).border_color(c.line).bg(c.w(0.03)).cursor_text().on_mouse_down("left", stop)
         .child(Input.new(this.branch).w_full().h_full().font_family(F.mono).text_size(12).text_color(c.fg)))
-      .child(button(c, "lens-git-create", "secondary", [ic("plus", 12), "Create"], (_e, cx) => this.create(cx), { disabled: busy }));
+      .child(withWhy(button(c, "lens-git-create", "secondary", [ic("plus", 12), "Create"], (_e, cx) => this.create(cx), { disabled: busy }), gitIdle(busy ? BUSY_LABEL[S.busy] ?? "working…" : null)));
     const label = (t) => div().pl(26).pt(8).pb(4).text_size(11.5).font_weight(500).text_color(c.fg3).child(t);
     return v_flex().child(head).child(create)
       .children(B.local.map((b) => this.branchRow(c, cx, b, false)))
@@ -1067,6 +1098,7 @@ export class GitPanel {
     const local = !S.on, gh = local && S.ghAuth.ok === true;
     const visPick = segmented(c, "lens-git-vis", [{ id: "public", label: "Public" }, { id: "private", label: "Private" }], this.visibility, (id, cx) => { this.visibility = id; cx.notify(); }, { fill: false });
     const noCommit = !st.oid;
+    const pubWhy = noCommit ? { disabled: true, why: "Make a first commit above, then publish" } : gitIdle(busy ? BUSY_LABEL[S.busy] ?? "working…" : null);
     let body = v_flex().gap(8)
       .child(h_flex().gap(6).items_center().child(ic("cloud-upload", 14, c.secondary)).child(div().text_size(13).font_weight(600).text_color(c.fg).child("Publish to GitHub")))
       .when(noCommit, (e) => e.child(div().text_size(11.5).text_color(c.warning).child("Make a first commit above, then publish.")));
@@ -1076,7 +1108,7 @@ export class GitPanel {
         .child(field("lens-git-repo-name", this.repoName))
         .child(h_flex().gap(8).items_center().justify_between()
           .child(visPick)
-          .child(button(c, "lens-git-publish", "primary", [ic("cloud-upload", 13), S.busy === "publish" ? "Publishing…" : "Publish"], (_e, cx) => this.publish(cx), { disabled: busy || noCommit })))
+          .child(withWhy(button(c, "lens-git-publish", "primary", [ic("cloud-upload", 13), S.busy === "publish" ? "Publishing…" : "Publish"], (_e, cx) => this.publish(cx), { disabled: busy || noCommit }), pubWhy)))
         .child(div().text_size(11).text_color(c.fg3).child(this.visibility === "public" ? "Anyone can see a public repository. Check it holds no passwords, keys or private files." : "Only you (and people you invite) can see it."));
     } else {
       const step = (n, text, extra) => h_flex().gap(8).items_center()
@@ -1092,7 +1124,7 @@ export class GitPanel {
         .child(field("lens-git-repo-url", this.repoUrl))
         .child(h_flex().gap(8).items_center().justify_end()
           .when(local && S.ghCli, (e) => e.child(button(c, "lens-git-gh-recheck", "ghost", "I signed in", (_e, cx) => checkGhAuth(cx, true))))
-          .child(button(c, "lens-git-connect", "primary", [ic("cloud-upload", 13), S.busy === "connect" ? "Connecting…" : "Connect & push"], (_e, cx) => this.connect(cx), { disabled: busy || noCommit })));
+          .child(withWhy(button(c, "lens-git-connect", "primary", [ic("cloud-upload", 13), S.busy === "connect" ? "Connecting…" : "Connect & push"], (_e, cx) => this.connect(cx), { disabled: busy || noCommit }), pubWhy)));
     }
     return v_flex().p(12).rounded(6).border(1).border_color(c.line).bg(c.surface).child(body);
   }

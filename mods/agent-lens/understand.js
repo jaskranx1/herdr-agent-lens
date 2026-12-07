@@ -7,11 +7,12 @@ import { h_flex, v_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop, plusMinus, changeKinds, problem } from "./kit.js";
 import { humanizeGit } from "./humanize.js";
-import { store, refresh, diffOf, poll, selectFile, FILE_STATUS } from "./store.js";
+import { store, refresh, diffOf, poll, selectFile, FILE_STATUS, revealInGit } from "./store.js";
 import { age } from "./perf.js";
 import { diffText, hash } from "./git.js";
 import { mode, setMode, showPanel, level, setLevel, activeContext } from "./ctx.js";
 import * as ai from "./ai.js";
+import { canExplain, checkClaude } from "./visibility.js";
 
 export const LEVELS = [
   { id: "beginner", label: "Beginner" },
@@ -201,7 +202,7 @@ export class Understand {
   empty(c, S) {
     const ctx = activeContext();
     const name = ctx.agent?.program?.name ?? "The agent";
-    const toBuild = button(c, "lens-to-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build"));
+    const toBuild = button(c, "lens-to-build", "secondary", ["Open the Terminal", ic("arrow-right", 13)], () => setMode("build"));
     // git couldn't list the changes: say why in words, its own text quietly, and offer to try again.
     if (!S.data && S.error && S.error !== "not-a-repo" && S.error !== "no-folder") {
       const h = humanizeGit(S.error, "read the changes");
@@ -238,7 +239,8 @@ export class Understand {
         .child(div().flex_none().text_size(13).font_weight(500).text_color(c.fg).child(`${t.files} ${t.files === 1 ? "file" : "files"}`))
         .child(plusMinus(c, t.add, t.del, 13))
         .child(div().min_w(0).truncate().text_size(13).text_color(c.fg3).child(changeKinds(t)))
-        .child(div().ml_auto().child(button(c, "lens-review", "secondary", ["Review changes", ic("arrow-right", 13)], () => setMode("review")))));
+        .child(div().ml_auto().child(button(c, "lens-review", "secondary", ["Review in Git panel", ic("arrow-right", 13)], () => revealInGit(null, null))
+          .tooltip("The changed files are in the Git panel: click one to see its change"))));
   }
 
   explanation(c, d, ex, cx, earlier = false) {
@@ -248,6 +250,14 @@ export class Understand {
         .child(div().text_size(16).font_weight(500).text_color(c.fg).child("Explain the changes"))
         .child(div().mt(4).text_size(13).text_color(c.fg3).child("Pick a level. Explanations are written on demand from the real diff")))
       .child(div().w(288).flex_none().child(segmented(c, "lens-level", LEVELS, lv, (id) => setLevel(id))));
+    // Off, with its reason, while Claude is at it or when Claude Code isn't installed (visibility.js).
+    const on = store().on ?? null;
+    checkClaude(on, cx);
+    const can = canExplain({ on, loading: this.prep.explain > 0 || ex?.status === "loading" });
+    const explainButton = () => {
+      const b = button(c, "lens-explain", "primary", ["Explain these changes"], (_e, cx) => this.explain(cx), { size: "md", disabled: can.disabled });
+      return can.disabled ? b.tooltip(can.why) : b;
+    };
     let body;
     if (this.prep.explain > 0 && (!ex || ex.status !== "loading")) body = this.loading(c, "Collecting the diff…");
     else if (!ex) {
@@ -255,12 +265,12 @@ export class Understand {
         .child(h_flex().gap(8).items_center().child(ic("lightbulb", 16, c.fg3)).child(div().text_size(14).font_weight(500).text_color(c.fg).child(`Explain ${d.totals.files} changed file${d.totals.files === 1 ? "" : "s"} at ${LEVELS.find((l) => l.id === lv).label.toLowerCase()} level`)))
         .child(div().text_size(13).line_height(1.55).text_color(c.fg3).child("Claude Code reads the uncommitted diff (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. This uses your Claude plan and takes up to a minute."))
         .child(h_flex().gap(8)
-          .child(button(c, "lens-explain", "primary", ["Explain these changes"], (_e, cx) => this.explain(cx), { size: "md" })));
+          .child(explainButton()));
     } else if (ex.status === "loading") body = this.loading(c, "Claude is reading the diff and the repository…");
     else if (ex.status === "error") {
       body = v_flex().mt(20).gap(10).rounded(12).border(1).border_color(A(c.error, 0.25)).bg(A(c.error, 0.05)).p(16)
         .child(problem(c, { title: ex.title ?? "Couldn't write the explanation", body: ex.body ?? ex.text, detail: ex.detail }))
-        .child(h_flex().child(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); })));
+        .child(h_flex().child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); }, { disabled: can.disabled }))));
     } else if (!ex.json) {
       body = v_flex().mt(20).gap(10).child(h_flex().child(aiBadge(c))).child(md(c, "lens-ex-raw", ex.text));
     } else body = this.sections(c, d, ex.json);
@@ -269,7 +279,7 @@ export class Understand {
       .child(h_flex().mt(20).gap(10).items_center().rounded(10).border(1).border_color(c.lineSoft).bg(c.surface).px(12).py(8)
         .child(ic("history", 14, c.fg3))
         .child(div().flex_1().min_w(0).text_size(13).text_color(c.fg2).child("Written for an earlier version of these changes"))
-        .child(button(c, "lens-explain-update", "secondary", "Update", (_e, cx) => this.explain(cx))))
+        .child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-explain-update", "secondary", "Update", (_e, cx) => this.explain(cx), { disabled: can.disabled }))))
       .child(body);
     return v_flex().child(head).child(body)
       .when(ex?.status === "done" && Boolean(ex.json?.approach), (e) => e.child(this.why(c, ex.json.approach)))
@@ -398,7 +408,7 @@ export class Understand {
         .child(div().flex_none().text_color(c.fg).child(name)))
       .child(div().flex_none().text_size(11).text_color(c.fg3).child(`${st.label} · ${idx + 1}/${files.length}`))
       .when(files.length > 1, (e) => e.child(iconButton(c, "lens-prev-file", "chevron-down", go(1), { label: "Next changed file", size: 24, iconSize: 13 })))
-      .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => { selectFile(d.root, f.path); setMode("review"); }, { label: "Open in Changes", size: 24, iconSize: 14 }));
+      .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => revealInGit(d.root, f.path), { label: "Show in the Git panel (click it there to see the change)", size: 24, iconSize: 14 }));
     // Drawn in pages: a new file is one hunk of its every line, and drawing a thousand rows at
     // once took longer than Herdr allows a view (it showed "could not be re-rendered").
     let limit = this.fileLimit?.[f.path] ?? 200;

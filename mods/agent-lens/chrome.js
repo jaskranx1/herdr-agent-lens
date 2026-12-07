@@ -5,7 +5,7 @@ import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates, notify } from "herdr";
 import { C, A, F, ic, art, kbd, dot, iconButton, segmented, underlineTabs, stop, find, mac } from "./kit.js";
-import { mode, panelChild, showPanel, hidePanel } from "./ctx.js";
+import { mode, panelChild, showPanel, hidePanel, setView } from "./ctx.js";
 import { lite, liteSetting, setLite } from "./perf.js";
 
 /** A small on/off switch (the track carries the accent only when on). */
@@ -65,6 +65,39 @@ function row(c, id, icon, label, onClick, { trailing = null, dim = false, collap
     .when(Boolean(badge), (e) => e.child(collapsed ? div().absolute().top(4).right(8).child(badge) : h_flex().w(8).justify_center().child(badge)));
 }
 
+const liteTip = () => {
+  const on = lite(), auto = liteSetting() === "auto";
+  return on
+    ? `Lite mode is on${auto ? " (chosen automatically for this computer)" : ""}: no animations (the office stands still), and agents and git are checked half as often. Click to turn it off.`
+    : `Lite mode is off${auto ? " (this computer looked fast enough)" : ""}. Turn it on if Agent Lens feels slow: no animations (the office stands still), and agents and git are checked half as often.`;
+};
+
+/** Turns Lite mode on or off, and says what changed: nothing on screen moves much, so without
+ *  the toast it looked like a dead switch. */
+export function flipLite() {
+  const on = lite();
+  setLite(on ? "off" : "on");
+  notify(on
+    ? { title: "Lite mode off", body: "Full speed again: live spinners, short moves in the office, and agents, git and the session log checked every second or two.", level: "info", timeout: 4000 }
+    : { title: "Lite mode on", body: "Spinners and the office stand still, and agents, git and the session log are checked about half as often, so Herdr uses less CPU. New steps show up a second or so later.", level: "info", timeout: 5000 });
+}
+
+/** Lite mode as a compact switch (the office's bottom bar). */
+/** The Lite mode switch as a chip (the office's bar). `compact`: icon and toggle only, the words
+ *  move to the tooltip (a narrow office). */
+export function liteSwitch(c, id, { compact = false } = {}) {
+  const on = lite(), auto = liteSetting() === "auto";
+  return h_flex().id(id).h(30).px(8).gap(8).flex_none().items_center().rounded(8).cursor_pointer()
+    .text_size(12.5).text_color(on ? c.fg2 : c.fg3).hover((s) => s.bg(c.w(0.05)).text_color(c.fg)).active((s) => s.bg(c.w(0.08)))
+    .tooltip(liteTip())
+    .on_mouse_down("left", stop)
+    .on_click(() => flipLite())
+    .child(ic("feather", 14, on ? c.fg2 : c.fg3))
+    .when(!compact, (e) => e.child(div().whitespace_nowrap().child("Lite mode")))
+    .when(auto && !compact, (e) => e.child(div().text_size(11).text_color(c.fg3).child("Auto")))
+    .child(toggle(c, on));
+}
+
 /** Footer: Machines (machines), Add machine, Lite mode, Settings. */
 export function footer(view) {
   const c = C();
@@ -103,23 +136,15 @@ export function footer(view) {
       // or slow laptop. The switch shows what's in effect; "Auto" while it's chosen for this machine.
       .child((() => {
         const on = lite(), auto = liteSetting() === "auto";
-        const tip = on
-          ? `Lite mode is on${auto ? " (chosen automatically for this computer)" : ""}: no animations, and agents and git are checked half as often. Click to turn it off.`
-          : `Lite mode is off${auto ? " (this computer looked fast enough)" : ""}. Turn it on if Agent Lens feels slow: no animations, and agents and git are checked half as often.`;
-        // Say what changed: nothing on screen moves much, so without this it looked like a dead switch.
-        const flip = () => {
-          setLite(on ? "off" : "on");
-          notify(on
-            ? { title: "Lite mode off", body: "Full speed again: live spinners, and agents, git and the session log checked every second or two.", level: "info", timeout: 4000 }
-            : { title: "Lite mode on", body: "Spinners stand still and agents, git and the session log are checked about half as often, so Herdr uses less CPU. New steps show up a second or so later.", level: "info", timeout: 5000 });
-        };
-        return row(c, "lens-lite", ic("feather", 16, on ? c.fg2 : c.fg3), "Lite mode", flip, {
+        return row(c, "lens-lite", ic("feather", 16, on ? c.fg2 : c.fg3), "Lite mode", () => flipLite(), {
           collapsed,
           trailing: h_flex().gap(8).items_center()
             .when(auto, (e) => e.child(div().text_size(11).text_color(c.fg3).child("Auto")))
             .child(toggle(c, on)),
-        }).tooltip(tip);
+        }).tooltip(liteTip());
       })())
+      // Back to the office (office.js): projects as team zones, agents as developers at desks.
+      .child(row(c, "lens-office-view", ic("layout-grid", 16, c.fg3), "Office view", () => setView("office"), { collapsed }))
       .child(row(c, "lens-settings", ic("settings", 16, c.fg3), "Settings", () => run("app.settings"), {
         collapsed,
         trailing: settingsKey ? kbd(c, settingsKey).opacity(0.7) : null,

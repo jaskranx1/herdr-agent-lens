@@ -157,7 +157,7 @@ export function pollSession(cx, visible, drawn) {
 // [title, body] for each reason there's no session to show.
 export const REASONS = {
   "no-agent": ["No agent in this tab", "Start Claude Code (or another agent) in this tab with the + button, and its activity shows up here."],
-  "not-reported": ["This agent doesn't share its activity", "Activity, plans and context use come from the agent's session log, and only Claude Code and Codex write one Agent Lens can read. Build still shows this agent's live screen, and its status shows here."],
+  "not-reported": ["This agent doesn't share its activity", "Activity, plans and context use come from the agent's session log, and only Claude Code and Codex write one Agent Lens can read. The Terminal tab still shows this agent's live screen, and its status shows here."],
   "no-transcript": ["No session log yet", "The agent starts its session log once you send it a first message. Its activity shows up here after that."],
   unreadable: ["Couldn't open the agent's session log", "Agent Lens found the log but couldn't read it. It tries again by itself every few seconds; if this stays, check that the log file still exists."],
 };

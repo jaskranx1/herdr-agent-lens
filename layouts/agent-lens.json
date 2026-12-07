@@ -80,7 +80,7 @@
           "id": "sidebar-footer",
           "type": "block",
           "size": {
-            "px": 216
+            "px": 248
           },
           "content": {
             "mod": "agent-lens",
@@ -94,7 +94,8 @@
       "border": {
         "width": 1,
         "color": "border"
-      }
+      },
+      "hidden": true
     },
     {
       "id": "work",
@@ -124,6 +125,28 @@
             "hover": "accent"
           },
           "children": [
+            {
+              "id": "office",
+              "type": "column",
+              "size": {
+                "weight": 1
+              },
+              "min": 320,
+              "resizable": false,
+              "radius": 16,
+              "children": [
+                {
+                  "id": "office-view",
+                  "type": "block",
+                  "content": {
+                    "mod": "agent-lens",
+                    "props": {
+                      "role": "office"
+                    }
+                  }
+                }
+              ]
+            },
             {
               "id": "workbench-col",
               "type": "column",
@@ -232,6 +255,17 @@
                               "role": "activity"
                             }
                           }
+                        },
+                        {
+                          "id": "editor",
+                          "type": "block",
+                          "background": "canvas",
+                          "content": {
+                            "mod": "agent-lens",
+                            "props": {
+                              "role": "editor"
+                            }
+                          }
                         }
                       ]
                     },
@@ -259,7 +293,11 @@
               "border": {
                 "width": 1,
                 "color": "border"
-              }
+              },
+              "size": {
+                "weight": 1.4
+              },
+              "min": 480
             },
             {
               "id": "panel",

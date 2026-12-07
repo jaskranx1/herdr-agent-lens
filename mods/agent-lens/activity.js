@@ -7,7 +7,7 @@ import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, dot, badge, button, segmented, emptyState, plusMinus, spinner, clock, splitPath, codeSample, stop } from "./kit.js";
 import { mode, setMode, showPanel } from "./ctx.js";
 import { session, refreshSession, pollSession, sessionStamp, REASONS } from "./session.js";
-import { store, selectFile, refresh } from "./store.js";
+import { store, selectFile, refresh, revealInGit } from "./store.js";
 import { age } from "./perf.js";
 
 export const FILTERS = [
@@ -85,7 +85,7 @@ export class Activity {
       // A log that couldn't be read: which file, quietly.
       const file = S.reason === "unreadable" ? S.found?.file ?? null : null;
       return v_flex().size_full().bg(c.bg).items_center().justify_center()
-        .child(emptyState(c, ic("activity", 18, c.fg3), title, body, button(c, "lens-open-build", "secondary", ["Open in Build", ic("arrow-right", 13)], () => setMode("build")), file));
+        .child(emptyState(c, ic("activity", 18, c.fg3), title, body, button(c, "lens-open-build", "secondary", ["Open the Terminal", ic("arrow-right", 13)], () => setMode("build")), file));
     }
     const events = S.data.events;
     const selected = shared("lens.event");
@@ -173,7 +173,7 @@ export class Activity {
         .when(Boolean(e.before), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("Before")).child(codeSample(c, e.before)))
         .when(Boolean(e.after), (x) => x.child(div().text_size(11).font_weight(600).text_color(c.fg3).child("After")).child(codeSample(c, e.after)))
         .child(h_flex().gap(8)
-          .when(Boolean(inDiff), (x) => x.child(button(c, `view-${e.id}`, "secondary", ["View change", ic("arrow-up-right", 13)], () => { selectFile(S.root, rel); setMode("review"); })))
+          .when(Boolean(inDiff), (x) => x.child(button(c, `view-${e.id}`, "secondary", ["Show in Git panel", ic("arrow-up-right", 13)], () => revealInGit(S.root, rel)).tooltip("Shows this file in the Git panel: click it there to see the change")))
           .child(explainEdit(c, `explain-${e.id}`, S.root, rel, inDiff))));
     }
     const text = e.body ?? e.output ?? "";

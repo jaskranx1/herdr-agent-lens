@@ -63,7 +63,24 @@ async function both(a, b) {
 
 // What a stored color name looks like on an avatar (the same in every mod
 // that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+export const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
+
+/** Gives every project (but home) a color of its own, the least used one first, and forgets
+ *  closed projects' (shared `space.colors`, used by the sidebar and the office). */
+export function assignSpaceColors(sp = spaces()) {
+  const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
+  const ids = new Set(sp.map(p => p.id));
+  const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
+  let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
+  for (const p of sp) {
+    if (kept[p.id] || p.name === "~") continue;
+    const uses = c => Object.values(kept).filter(v => v === c).length;
+    kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
+    changed = true;
+  }
+  if (changed) setShared("space.colors", kept);
+  return kept;
+}
 
 // Keep the whole leading emoji in the avatar (same rule in spaces and picker).
 // Newer pictographs such as 🖥 may be drawn as emoji without VS16. A trailing
@@ -112,7 +129,8 @@ export class Projects {
     // Refresh only when the refs could have changed (see `due`).
     // Lite mode: once a second instead of four times (each look copies every space and pane).
     let tick = 0;
-    cx.timer.every(250, (cx) => { if (window()?.visible !== false && !skipTick(++tick, 4)) this.checkNew(cx); });
+    // Hidden sidebar (the office view, or ⌘B): nothing shows these rows, so no git looks.
+    cx.timer.every(250, (cx) => { if (window()?.visible !== false && !skipTick(++tick, 4) && !find(layout(), "sidebar")?.hidden) this.checkNew(cx); });
   }
 
   checkNew(cx) {
@@ -551,18 +569,8 @@ export class Projects {
   render() {
     const t = theme();
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
-    const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-    for (const p of sp) {
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
-    }
-    if (changed) setShared("space.colors", kept);
+    assignSpaceColors(sp);
     // Live agents per space: "N active" (Figma Projects group). Counted from panes, placed by their
     // tab in spaces() (the same ids as the rows), and the dot is Herdr's own status for the space
     // (w.status). Rebuilt from agents() by `a.space`, a row could show another project's state.

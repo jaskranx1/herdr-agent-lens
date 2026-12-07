@@ -11,13 +11,14 @@ import { hc, readTextFile, watchFolder, openOverlay, closeOverlay, props, shared
 import { C, A, F, ic, dot, badge, aiBadge, button, iconButton, kbd, skeleton, spinner, breathe, statusOf, agentTile, agentGlyph, splitPath, clock, highlight, stop, glass, problem } from "./kit.js";
 import { humanizeHc } from "./humanize.js";
 import { skipTick } from "./perf.js";
-import { mode, setMode, activeContext, level, showTerminalFor } from "./ctx.js";
+import { mode, setMode, activeContext, level, showTerminalFor, officeShown } from "./ctx.js";
 import { session, refreshSession, sessionStamp, sessionMoved, REASONS, sessionSnapshot, restoreSnapshot } from "./session.js";
-import { store, selectFile } from "./store.js";
+import { store, selectFile, revealInGit } from "./store.js";
 import { readScreen, agentKind, adapterOf, loadCodexModels, commandsOf, loadCustomCommands, sendText, panelOpen, CLEARS, readClipboard, placeFiles, withAttachments } from "./agents.js";
 import { dur } from "./activity.js";
 import * as ai from "./ai.js";
 import { setRichSelection, richSelection, copyText, wasCopied } from "./clip.js";
+import { settingRule, canSend } from "./visibility.js";
 
 export const QUICK_ACTIONS = [
   { id: "review", label: "Review latest changes", icon: "list-checks", prompt: "Review the latest changes for correctness, error handling and test gaps." },
@@ -587,14 +588,19 @@ export class Live {
       cx.timer.after(16, () => { try { if (this.draftSwitch === to) { this.draftSwitch = null; this.switchDraft(to); } } catch {} });
     }
     const focusKey = `${ctx.tab?.id}:${v.pane?.pane}`;
-    if (focusKey !== this.focusKey && shown) {
-      this.focusKey = focusKey;
+    // Beside the office, opening an agent leaves the keyboard in the office (Esc there closes the
+    // sheet; here Esc would stop the agent): it comes here on a click, or Enter in the office.
+    const handed = shared("lens.focusAgent") ?? 0;
+    const handOver = shown && handed !== this.handSeen && Date.now() - handed < 5000;
+    this.handSeen = handed;
+    if ((focusKey !== this.focusKey && shown && !officeShown()) || handOver) {
       // A draft keeps the text box; otherwise the keyboard drives the agent (key mode). The shown
       // agent's own draft decides, not the box (it may still hold the previous agent's).
       // After this frame: focus() throws while rendering (a spawn's body runs right away, in render).
       const to = v.address;
       cx.timer.after(16, () => { try { if (this.textFor(to) || !this.keyFocus) this.input.focus(); else this.keyFocus.focus(); } catch {} });
     }
+    if (shown) this.focusKey = focusKey;
     if (!v.address) return this.noTerminal(c, ctx);
     if (!v.logged) return this.shellView(c, v, cx);
     const a = v.agent;
@@ -990,7 +996,7 @@ export class Live {
           .on_click((_e, cx) => ai.ask(key, { prompt: ai.codeActionPrompt("explain", { path: rel ?? path, startLine: start ?? 1, endLine: (start ?? 1) + Math.max(0, add - 1), code: (e.after ?? "").slice(0, 12000), level: level() }) + (e.before ? `\n\nIt replaced this code:\n\`\`\`\n${e.before.slice(0, 6000)}\n\`\`\`` : ""), cwd: S.root ?? activeContext().cwd, on: S.on }, cx))
           .child(ic("lightbulb", 12)).child("Explain"))
         .child(iconButton(c, `cp-${e.id}`, this.copied === e.id ? "check" : "copy", (_e, cx) => { cx.write_to_clipboard(e.after ?? ""); this.copied = e.id; cx.notify(); }, { label: this.copied === e.id ? "Copied" : "Copy the new code", size: 24, iconSize: 13 }))
-        .when(Boolean(inDiff), (x) => x.child(iconButton(c, `op-${e.id}`, "arrow-up-right", () => { selectFile(S.root, rel); setMode("review"); }, { label: "Open in Changes", size: 24, iconSize: 14 }))));
+        .when(Boolean(inDiff), (x) => x.child(iconButton(c, `op-${e.id}`, "arrow-up-right", () => revealInGit(S.root, rel), { label: "Show in the Git panel (click it there to see the change)", size: 24, iconSize: 14 }))));
     const body = v_flex().id(`eb-${e.id}`).py(6).font_family(F.mono).text_size(12).line_height(1.67).overflow_x_scrollbar()
       .children(shownRows.map((r) => {
         const num = r.sign === "-" ? null : n;
@@ -1148,7 +1154,7 @@ export class Live {
     const main = div().id("lens-send").size(36).flex_none().rounded_full().flex().items_center().justify_center()
       .bg(live ? c.solid : c.w(0.08)).text_color(live ? c.solidFg : c.fg3)
       .when(live, (x) => x.cursor_pointer().hover((s) => s.bg(A(c.solid, 0.88))).active((s) => s.bg(A(c.solid, 0.76))))
-      .tooltip(stopping ? `Stop ${name} (Esc)` : has ? `Send to ${name} (⏎)` : "Write a message, or press / for commands")
+      .tooltip(stopping ? `Stop ${name} (Esc)` : has ? `Send to ${name} (⏎)` : canSend(has).why)
       .on_mouse_down("left", stop)
       .on_click((_e, cx) => (stopping ? this.keys(cx, "esc") : has ? this.send(cx) : null))
       .child(stopping ? ic("stop", 16) : ic("arrow-up", 17));
@@ -1199,13 +1205,17 @@ export class Live {
     const model = this.shown(v.address, "model", cur.model);
     const effort = this.shown(v.address, "effort", cur.effort);
     const mode = this.shown(v.address, "mode", cur.mode);
-    const locked = ad.idleOnly && (v.agent.status === "working" || v.agent.status === "blocked")
-      ? `${ad.name} changes these between turns` : null;
+    // Each one's rule (visibility.js): its reason shows as the tooltip when it's off.
+    const sw = this.switching?.address === v.address ? this.switching.what : null;
+    const off = (what, listed = true) => {
+      const r = settingRule({ name: ad.name, status: v.agent.status, idleOnly: ad.idleOnly, listed, switching: sw && sw !== what ? sw : null });
+      return r.disabled ? r.why : null;
+    };
     const pick = (what) => (it, cx) => this.apply(cx, v, what, it);
     return h_flex().gap(6).items_center().min_w(0)
-      .child(this.dropdown(c, v, "model", "Model", ad.models(on), model, pick("model"), locked ?? (ad.models(on).length ? null : `${ad.name}'s model list isn't available`)))
-      .child(this.dropdown(c, v, "effort", "Effort", ad.efforts(on, model?.id), effort, pick("effort"), locked))
-      .child(this.dropdown(c, v, "mode", "Mode", ad.modes(on), mode, pick("mode"), locked));
+      .child(this.dropdown(c, v, "model", "Model", ad.models(on), model, pick("model"), off("model", ad.models(on).length > 0)))
+      .child(this.dropdown(c, v, "effort", "Effort", ad.efforts(on, model?.id), effort, pick("effort"), off("effort")))
+      .child(this.dropdown(c, v, "mode", "Mode", ad.modes(on), mode, pick("mode"), off("mode")));
   }
 
   dropdown(c, v, key, title, items, value, onPick, disabled) {

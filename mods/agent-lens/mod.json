@@ -3,43 +3,57 @@
   "title": "Agent Lens",
   "palette": [
     {
-      "title": "Agent Lens: Build mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "live"
-      },
-      "words": "agent session composer terminal",
+      "title": "Agent Lens: Terminal",
+      "command": "agent-lens.mode-build",
+      "words": "build agent session composer terminal sheet",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Understand mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "understand"
-      },
-      "words": "explain learn",
+      "title": "Agent Lens: Understand",
+      "command": "agent-lens.mode-understand",
+      "words": "explain learn files sheet",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Changes mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "review"
-      },
-      "words": "diff review git",
+      "title": "Agent Lens: Changed files (Git panel)",
+      "command": "agent-lens.changed-files",
+      "words": "changes diff review git merge",
       "group": "Agent Lens"
     },
     {
-      "title": "Agent Lens: Activity mode",
-      "command": "layout.select",
-      "args": {
-        "stack": "workbench",
-        "child": "activity"
-      },
-      "words": "timeline history",
+      "title": "Agent Lens: Activity",
+      "command": "agent-lens.mode-activity",
+      "words": "timeline history sheet",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Open file…",
+      "command": "agent-lens.quick-open",
+      "words": "quick open go to file find editor cmd-p",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Search in files…",
+      "command": "agent-lens.search-files",
+      "words": "grep find text everywhere editor",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Save file",
+      "command": "agent-lens.save",
+      "words": "editor write",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Office view",
+      "command": "agent-lens.view-office",
+      "words": "office pixel desks developers team zones agents",
+      "group": "Agent Lens"
+    },
+    {
+      "title": "Agent Lens: Classic view",
+      "command": "agent-lens.view-classic",
+      "words": "sidebar projects crew list classic",
       "group": "Agent Lens"
     },
     {

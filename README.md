@@ -1,13 +1,23 @@
 # Agent Lens for Herdr
 
 See what your AI coding agents are doing, understand what they changed, and review it before
-you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace with four modes:
+you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace:
 
-- **Build**: a rich, live view of a Claude Code or Codex session (prompts, edits as diffs,
-  commands and their output, the plan), with a composer to talk to the agent.
+- **Office**: a pixel-art office across the window (the default view). Each project is a team of
+  desks, each agent a developer with a name of their own, the agent's logo on their monitor and a
+  face that says how it's doing: thinking while it works, happy when it's done, cross when it
+  needs you or a command failed, worn out after a long run, asleep when idle. Click a developer
+  to open the agent in a window over the office; click a free desk to start an agent or a
+  terminal there. A tab with no agent (a shell, a dev server) gets a desk of its own.
+- **Terminal**: a rich, live view of a Claude Code or Codex session (prompts, edits as diffs,
+  commands and their output, the plan), with a composer to talk to the agent, or the agent's
+  real terminal.
 - **Understand**: plain-language explanations of the current change, pitched at beginner,
   intermediate or advanced level (on click, AI-generated and labelled as such).
-- **Changes**: a split or unified diff reviewer with personal per-file review marks.
+- **Changes**: a split or unified diff reviewer with personal per-file review marks; opens when
+  you click a changed file in the Git panel.
+- **Editor**: open any file with **⌘P** (or search them all with **⌘⇧F**), edit it, save with
+  **⌘S**. It warns when an agent changed the file meanwhile.
 - **Activity**: the agent's timeline, step by step.
 - **Git panel**, laid out like VS Code's Source Control: a message box and one main button
   (Commit, with Commit & Push / Commit & Sync, Commit Staged / All and the Amends; Sync Changes
@@ -28,8 +38,9 @@ you keep it. Agent Lens is a [Herdr](https://herdr.dev) workspace with four mode
 - **Publish to GitHub**: a project with no remote gets a Publish card: one click with the GitHub CLI
   (public or private), or create it on github.com and paste the URL.
 
-A sidebar lists your Projects and The crew (every agent and its status). Warm charcoal
-look: rounded panels on a dark frame, amber for what's active, teal for selections, violet for AI,
+The classic view (a sidebar with your Projects and The crew, every agent and its status) is
+one click away, bottom right of the office, or **Agent Lens: Classic view** in the command
+palette. Warm charcoal look: rounded panels on a dark frame, amber for what's active, teal for selections, violet for AI,
 and white primary buttons; the Git graph's branches each get their own color.
 
 ![Agent Lens](preview.png)
@@ -48,11 +59,17 @@ herdr-app check ~/.config/herdr-app/mods/agent-lens
 herdr-app do layout.switch --name agent-lens
 ```
 
-Optional, for the clean terminal copy (**⌘⇧C**): add this section to
-`~/.config/herdr-app/keys.json` (it only applies while Agent Lens is the layout):
+Optional keys: add this section to `~/.config/herdr-app/keys.json` (it only applies while Agent
+Lens is the layout): **⌘⇧C** clean terminal copy, **⌘S** save in the Editor, **⌘P** open a file,
+**⌘⇧F** search in files. Without them, use the command palette (**Agent Lens: …**).
 
 ```json
-"layout:agent-lens": { "cmd-shift-c": "agent-lens.copy-clean" }
+"layout:agent-lens": {
+  "cmd-shift-c": "agent-lens.copy-clean",
+  "cmd-s": "agent-lens.save",
+  "cmd-p": "agent-lens.quick-open",
+  "cmd-shift-f": "agent-lens.search-files"
+}
 ```
 
 Don't overwrite a `agent-lens` you already have: rename the folder and the `mod` names in the
@@ -84,6 +101,35 @@ herdr-app do layout.switch --name agent-lens
   above) or restart Herdr.
 
 ### What's new
+
+- **Pixel office:** the sidebar and the full-width terminal give way to one open office at
+  night: a plank floor under a wall of windows on the city, a team of desks per project (its
+  sign shows the name, machine, branch, how many agents and the most urgent state), and a
+  lounge, kitchen, library and meeting corner in the free floor. Developers keep their name and
+  desk across restarts (rename with F2 or the desk menu). Faces change with one short move,
+  never a loop; Lite mode keeps the office still. Arrows, Enter, F2, Shift+F10 and Esc work in
+  the office. All the pixel art is original, drawn by `extras/office-art.py`.
+- **Terminals in the office:** the menu of a free desk or a team's **+** starts a **Terminal**
+  as well as an agent, laid out like Herdr's own + menu (Terminal, a line, then the agents). A tab
+  with no agent in it (a shell, a dev server) gets a desk of its own: lit, nobody in the chair, a
+  terminal sign on the monitor, its name on the card. Click it to open it in the window;
+  right-click for Herdr's tab menu (rename, close); F2 renames it.
+- **The agent in a window:** clicking a developer opens a window over the office: their
+  portrait, name and state with Stop, Restart, Rename and Close, then Terminal (the rich view,
+  or the real terminal while it asks you something), Understand and Activity. It takes most of
+  the window and everything behind it dims a little; a click on the dimmed part closes it, as do
+  ✕ and Esc in the office. Drag it anywhere: it opens there next time. Enter hands the keyboard
+  to the agent. Changes opens in it from the Git panel.
+- **Editor, ⌘P, ⌘⇧F:** open files by name or search their text, edit, ⌘S saves. A file an agent
+  changed while you edit asks before anything is overwritten; files on another machine, binary
+  or over 1 MB open read-only or not at all, with the reason.
+- **Buttons say why they're off:** every control that can't work right now (Stop with nothing
+  running, Restart while it works, Commit with no changes or no message, Explain without Claude
+  Code, …) is dimmed with the reason in its tooltip, from one set of rules (`visibility.js`).
+- **Fixes:** a step picked in the Agent panel opens and scrolls into view in Activity; Explain on
+  an edit step opens Understand at that file; palette Git commands wait for the Git panel instead
+  of being dropped; the branch chip always opens the branch picker; the sidebar's collapse
+  tooltips no longer claim ⌘B; Understand's ask arrow is off while the box is empty.
 
 - **Three-pane merge, like PyCharm:** on a wide panel a conflicted file opens as Current |
   Result | Incoming, one scroll so the three stay lined up. **»** puts current in the result,
@@ -209,6 +255,8 @@ herdr-app do layout.switch --name agent-lens
 
 ## Try the merge conflict resolver
 
+![Resolving a merge in Changes, beside the Git panel](preview-merge.png)
+
 `extras/merge-conflict-demo.sh` makes a small project stopped in the middle of a merge, with every
 kind of conflict the resolver handles. Run it again any time to start over.
 
@@ -217,7 +265,7 @@ sh extras/merge-conflict-demo.sh            # makes ~/merge-demo (or give anothe
 herdr-app do space.new --name merge-demo --folder ~/merge-demo
 ```
 
-Then pick **Changes**. What to try:
+Then click a conflicted file in the Git panel (it opens **Changes**). What to try:
 
 0. **Three panes (wide panel):** in `token.ts`, press **»** then **«** on conflict 1: the result
    gets both, in that order. Pencil to type it, ↺ to start over, then **Apply and mark resolved**.
@@ -240,12 +288,13 @@ close its project in Herdr) when you're done.
 ## Lite mode (low-end laptops)
 
 Agent Lens has no looping animations at all (each one repaints the whole window every frame). Lite
-mode goes further: the working spinner stands still, agents and git are checked about half as
-often, and long session logs are read from their last 1 MB instead of 3 MB. On a machine with 4 or
+mode goes further: the working spinner stands still, the office's faces change without their
+little move, agents and git are checked about half as often, and long session logs are read
+from their last 1 MB instead of 3 MB. On a machine with 4 or
 fewer CPU cores or under 8 GB of memory it turns on by itself.
 
-Turn it on or off with the **Lite mode** switch in the sidebar, above Settings ("Auto" next to it
-means it's chosen for this computer), or from the command palette: **Agent Lens: Lite mode on /
+Turn it on or off with the **Lite mode** switch (bottom right of the office, or in the sidebar
+above Settings; "Auto" next to it means it's chosen for this computer), or from the command palette: **Agent Lens: Lite mode on /
 off / automatic**.
 
 ## Usage limits (optional)
@@ -319,11 +368,16 @@ See [SECURITY.md](SECURITY.md) to report a problem.
 [RECIPE.md](RECIPE.md) describes every region, behaviour and file, so an agent can rebuild it
 from scratch. One mod (`mods/agent-lens/`), one role per layout block (`props.role`).
 `projects.js`, `crew.js` and `header.js` are restyled copies of Herdr's shipped `spaces`,
-`agents` and `tabs` mods.
+`agents` and `tabs` mods. The office is `office.js` (faces from `mood.js`, people from
+`store.js`), the agent window `ctx.js` (`openPopup`) and `sheet.js`, the rules `visibility.js`,
+the Editor `editor.js` and `finder.js`. The office's sprites are drawn by
+`extras/office-art.py` (Python 3 with Pillow): run it to redraw `mods/agent-lens/office/*.png`,
+or `python3 extras/office-art.py preview.png` for a picture of an office.
 
 ## Credits and licenses
 
-- Code and art: see [LICENSE](LICENSE).
+- Code and art: see [LICENSE](LICENSE). The office's pixel art is original, drawn pixel by pixel
+  by `extras/office-art.py` (no game or asset-pack art).
 - Fonts: Geist and JetBrains Mono, which ship with Herdr.
 - Icons: [Lucide](https://lucide.dev), ISC (`mods/agent-lens/icons/LICENSE-Lucide.txt`).
 - Agent logos (Claude, OpenAI, Gemini): [LobeHub icons](https://github.com/lobehub/lobe-icons),
