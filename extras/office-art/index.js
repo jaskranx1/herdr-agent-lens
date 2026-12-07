@@ -29,15 +29,19 @@
 // seams, panels, spines, a rug's pattern); dither only in a thin strip where two bands meet, none
 // on wide flat areas; outlines take each part's own dark, lighter on the side toward the light;
 // soft things (shadows, lamp light, a screen's glow) are see-through. Signs are lettered in the
-// codixel 3 x 5 capitals (text.js).
+// codixel 3 x 5 capitals and a 5 x 7 face for the finer grid (text.js).
 //
-// Each art pixel is written as a 4 x 4 block and shown at 2 logical pixels: sharp on a 2x screen
-// (1:1) and on a 1x one (exactly half). A workstation is 64 x 56 art pixels; the wall 240 x 56.
-// Layers, back to front: floor and wall, chair, developer, desk, bubble. Needs Node 18+.
+// Round 5, finer pixels: the layout is in art units (a workstation is 64 x 56 units, the wall
+// 240 x 56) and every unit is drawn as 2 x 2 fine pixels (lib.js Fine), so each sprite has twice
+// the detail each way at the same size: edges, outlines and lines one fine pixel thin, small
+// things (eyes, lights, writing, grain) drawn on the fine grid. A fine pixel is written as a
+// 2 x 2 block and shown at 1 logical pixel (a unit at 2): sharp on a 2x screen (1:1) and on a 1x
+// one (exactly half). Layers, back to front: floor and wall, chair, developer, desk, bubble.
+// Needs Node 18+.
 const fs = require("fs");
 const path = require("path");
 const { P, Art, big } = require("./lib.js");
-const { LOOKS, FACES, developer, seated, portrait, refined } = require("./people.js");
+const { LOOKS, FACES, developerFine, seatedFine, portraitFine, refined } = require("./people.js");
 const { chair, desk, CHAIR_COLORS } = require("./workstation.js");
 const { makeFloor } = require("./floor.js");
 const { wall, wallLights } = require("./wall.js");
@@ -45,14 +49,15 @@ const { rack, bubble, zzz } = require("./props.js");
 const { coatRack, snakePlant, bin, steam, rackLeds, screenLight } = require("./details.js");
 const L = require("./lounge.js"), K = require("./kitchen.js"), M = require("./meeting.js"), B = require("./library.js"), C = require("./corner.js");
 
-const S = 4; // device pixels per art pixel (the office shows one at 2 logical px)
+const S = 4; // device pixels per art unit (the office shows one at 2 logical px): 2 per fine pixel
+const fine = (b) => { b.K = 2; return b; };
 const OUT = path.normalize(path.join(__dirname, "..", "..", "mods", "agent-lens", "office"));
 
 function build() {
   const pal = refined(), made = {}, portraits = {};
   LOOKS.forEach((look, i) => FACES.forEach((face) => {
-    made[`dev-${i}-${face}`] = seated(developer(look, face, pal)).toBuf(P);
-    portraits[`portrait-${i}-${face}`] = portrait(look, face, pal).toBuf(P);
+    made[`dev-${i}-${face}`] = fine(seatedFine(developerFine(look, face, pal)));
+    portraits[`portrait-${i}-${face}`] = fine(portraitFine(look, face, pal));
   }));
   for (const [name, color] of Object.entries(CHAIR_COLORS)) made[`chair-${name}`] = chair(color);
   for (let v = 0; v < 4; v++) { made[`desk-${v}`] = desk(v); made[`desk-${v}-off`] = desk(v, false); }
@@ -73,7 +78,7 @@ function build() {
   made["rack-leds-0"] = rackLeds(leds, 0); made["rack-leds-1"] = rackLeds(leds, 1);
   made["steam-0"] = steam(0); made["steam-1"] = steam(1);
   for (const n of [2, 3]) made[`think-dot-${n}`] = thinkDot(n);
-  LOOKS.forEach((look, i) => { for (const face of ["thinking", "tired"]) made[`glow-${i}-${face}`] = screenLight(seated(developer(look, face, pal)).toBuf(P)); });
+  LOOKS.forEach((look, i) => { for (const face of ["thinking", "tired"]) made[`glow-${i}-${face}`] = screenLight(made[`dev-${i}-${face}`]); });
   return { made, portraits };
 }
 
@@ -82,6 +87,7 @@ function build() {
 function changed(a, b) {
   const o = new Art(a.w, a.h);
   for (let i = 0; i < a.px.length; i++) if (a.px[i] !== b.px[i]) o.px[i] = a.px[i];
+  o.K = a.K;
   return o;
 }
 // The dot a "…" bubble adds at step n.
@@ -97,24 +103,24 @@ function main() {
   fs.mkdirSync(OUT, { recursive: true });
   for (const name of fs.readdirSync(OUT))
     if (name.endsWith(".png") && !(name.slice(0, -4) in all)) fs.unlinkSync(path.join(OUT, name));
-  for (const [name, b] of Object.entries(all)) P.save(big(b, S), path.join(OUT, `${name}.png`));
+  for (const [name, b] of Object.entries(all)) P.save(big(b, S / (b.K || 1)), path.join(OUT, `${name}.png`));
   console.log(`wrote ${Object.keys(all).length} sprites to ${OUT}`);
   if (process.argv[2]) preview(made, process.argv[2]);
 }
 
-// A strip to look at: the wall, then every prop standing on the floor (1 px per art pixel, then
-// scaled up). The office as the app lays it out is best seen in the app itself.
+// A strip to look at: the wall, then every prop standing on the floor (1 px per fine pixel, 2 per
+// unit). The office as the app lays it out is best seen in the app itself.
 function preview(made, file) {
   const names = ["shelf-wide", "plant-mid", "plant-tall", "sofa-set", "beanbag", "lamp-tall", "board-flow", "board-task", "cooler", "counter", "fridge", "bin",
     "board-sprint", "meeting-set", "shelf-tall-0", "easel", "cat", "copier", "files", "lava", "rack", "coatrack", "snake"];
   const w = 960, rowsH = 100, fl = made.floor;
   const rows = [[]]; let x = 0;
-  for (const n of names) { const im = made[n]; if (x + im.w > w - 8) { rows.push([]); x = 0; } rows.at(-1).push([n, x + 4]); x += im.w + 8; }
-  const h = 56 + rows.length * rowsH, sheet = new Art(w, h);
-  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) sheet.px[y * w + xx] = fl.px[(y % fl.h) * fl.w + (xx % fl.w)];
-  for (let tx = 0, i = 0; tx < w; tx += 240, i++) sheet.paste(made[`wall-${wallAt(i)}`], tx, 0);
-  rows.forEach((r, k) => { for (const [n, px] of r) { const im = made[n]; sheet.paste(im, px, 56 + (k + 1) * rowsH - 6 - im.h); } });
-  P.save(big(sheet, 2), file);
+  for (const n of names) { const im = made[n], iw = im.w / (im.K || 1); if (x + iw > w - 8) { rows.push([]); x = 0; } rows.at(-1).push([n, x + 4]); x += iw + 8; }
+  const h = 56 + rows.length * rowsH, F = 2, sheet = new Art(w * F, h * F);
+  for (let y = 0; y < h * F; y++) for (let xx = 0; xx < w * F; xx++) sheet.px[y * w * F + xx] = fl.px[(y % fl.h) * fl.w + (xx % fl.w)];
+  for (let tx = 0, i = 0; tx < w; tx += 240, i++) sheet.paste(made[`wall-${wallAt(i)}`], tx * F, 0);
+  rows.forEach((r, k) => { for (const [n, px] of r) { const im = made[n]; sheet.paste(im, px * F, (56 + (k + 1) * rowsH - 6) * F - im.h); } });
+  P.save(sheet, file);
   console.log(`preview: ${file}`);
 }
 

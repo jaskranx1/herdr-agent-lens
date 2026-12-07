@@ -347,7 +347,7 @@ function drawFace(c, look, face, dy, pal) {
   }
 }
 
-function developer(look, face, pal = LEGACY) {
+function drawDeveloper(look, face, pal) {
   const c = new Canvas(DEV_W, DEV_H);
   const dy = face === "tired" ? 1 : face === "sleeping" ? 2 : 0;
   drawHairBack(c, look, dy, pal);
@@ -369,6 +369,10 @@ function developer(look, face, pal = LEGACY) {
     c.dots([[32, 6], [32, 7], [33, 7], [32, 8], [33, 8], [32, 9], [33, 9]], "#93d2d6");
     c.dots([[32, 7]], "#e8f6f7");
   }
+  return c;
+}
+function developer(look, face, pal = LEGACY) {
+  const c = drawDeveloper(look, face, pal), dy = face === "tired" ? 1 : face === "sleeping" ? 2 : 0;
   if (pal.rim) pal.rim(c, look, face, dy);                                     // refined: lit edges
   c.outline(pal.outline.ink, pal.outline.tint, pal.outline.sel);
   if (face === "angry") {
@@ -430,4 +434,91 @@ function refined() {
   return pal;
 }
 
-module.exports = { Canvas, LEGACY, LOOKS, FACES, developer, seated, portrait, refined, mix, lit, shade, rgba, hx, pyRound, same3, INK, DEV_AT, PORTRAIT };
+// ── The people on the fine grid (2 x 2 pixels a unit) ──────────────────────────────────────
+// Drawn from the people above (the approved look): the same drawing, scaled up with EPX
+// (Scale2x: a diagonal step becomes a finer one, curves round, no new colors), then finished on
+// the fine grid: eye glints one pixel, the hair's shadow on the forehead one row, lit edges one
+// pixel toward the light, strands in the hair, a selective outline one pixel thin, and the same
+// tints as before (an angry flush, the screen's light).
+// `big`: the colors of the big shapes (hair, skin, shirt); only the silhouette and edges between
+// big shapes are rounded, so eyes, glasses and mouths keep their drawn shapes.
+function epx(U, big = null) {
+  const O = new P.Buf(U.w * 2, U.h * 2), at = (x, y) => (x < 0 || y < 0 || x >= U.w || y >= U.h ? 0 : U.px[y * U.w + x]);
+  const ok = (p, n) => !big || !(p >>> 24) || !(n >>> 24) || (big.has(p) && big.has(n));
+  for (let y = 0; y < U.h; y++) for (let x = 0; x < U.w; x++) {
+    const p = at(x, y), A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+    let e1 = p, e2 = p, e3 = p, e4 = p;
+    if (C === A && C !== D && A !== B && ok(p, A)) e1 = A;
+    if (A === B && A !== C && B !== D && ok(p, B)) e2 = B;
+    if (D === C && D !== B && C !== A && ok(p, C)) e3 = C;
+    if (B === D && B !== A && D !== C && ok(p, D)) e4 = D;
+    O.px[(2 * y) * O.w + 2 * x] = e1; O.px[(2 * y) * O.w + 2 * x + 1] = e2;
+    O.px[(2 * y + 1) * O.w + 2 * x] = e3; O.px[(2 * y + 1) * O.w + 2 * x + 1] = e4;
+  }
+  return O;
+}
+const packOf = (h) => { const c = rgba(h); return ((c[3] << 24) | (c[2] << 16) | (c[1] << 8) | c[0]) >>> 0; };
+const unpackOf = (v) => [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, v >>> 24];
+function developerFine(look, face, pal) {
+  const dy = face === "tired" ? 1 : face === "sleeping" ? 2 : 0;
+  const skin = pal.SKIN[look.skin].map(packOf), hair = pal.HAIR[look.hc].map(packOf), shirt = pal.SHIRT[look.shirt].map(packOf);
+  const U = drawDeveloper(look, face, pal).toBuf(P), F = epx(U, new Set([...skin, ...hair, ...shirt])), w = F.w, h = F.h;
+  const get = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : F.px[y * w + x]);
+  const put = (x, y, v) => { if (x >= 0 && y >= 0 && x < w && y < h) F.px[y * w + x] = v; };
+  // The shirt's fold marks (lone 2 x 2 darks in the shirt): a thin crease, one pixel wide, three long.
+  for (let y = 1; y < h - 2; y++) for (let x = 1; x < w - 2; x++) {
+    const v = get(x, y);
+    if (v !== shirt[2] || get(x + 1, y) !== v || get(x, y + 1) !== v || get(x + 1, y + 1) !== v || get(x - 1, y) !== shirt[0] || get(x + 2, y) !== shirt[0] || get(x, y - 1) !== shirt[0]) continue;
+    put(x, y, shirt[0]); put(x + 1, y, shirt[2]); put(x, y + 1, shirt[0]); put(x + 1, y + 1, shirt[2]); if (get(x + 1, y + 2) === shirt[0]) put(x + 1, y + 2, shirt[2]);
+    put(x, y - 1, shirt[1]);
+  }
+  const glint = packOf("#f8f4ec"), pupil = packOf("#201814");
+  // Eye glints: a 2 x 2 glint becomes one pixel at its top left, the rest pupil.
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++)
+    if (get(x, y) === glint && get(x + 1, y) === glint && get(x, y + 1) === glint && get(x + 1, y + 1) === glint && get(x - 1, y) !== glint && get(x, y - 1) !== glint) {
+      put(x + 1, y, pupil); put(x, y + 1, pupil); put(x + 1, y + 1, pupil);
+    }
+  // Strands in the hair: thin darker lines falling from the crown, a lit streak near the top left.
+  const isHair = (v) => v === hair[0];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!isHair(get(x, y))) continue;
+    const s = (x + Math.floor(y / 5) * 2) % 5, lit = (x + Math.floor(y / 3)) % 7 === 0 && y < 16 + dy * 2 && x < w / 2;
+    if (s === 0 && isHair(get(x, y - 1)) && isHair(get(x, y + 1)) && isHair(get(x - 1, y)) && isHair(get(x + 1, y))) put(x, y, hair[2]);
+    else if (lit && isHair(get(x + 1, y))) put(x, y, hair[1]);
+  }
+  // The hair's shadow on the forehead: one fine row of skin under the hairline steps down.
+  const out = [];
+  for (let y = 1; y < (12 + dy) * 2; y++) for (let x = 0; x < w; x++) if (get(x, y) === skin[0] && hair.includes(get(x, y - 1))) out.push([x, y, skin[1]]);
+  for (const [x, y, v] of out) put(x, y, v);
+  // Lit edges toward the light: base colors on the top/left silhouette, one pixel, step up.
+  const up = new Map([[hair[0], hair[1]], [shirt[0], shirt[1]], [skin[0], skin[3]]]), rims = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const v = get(x, y); if (v >>> 24 !== 255 || (get(x - 1, y) >>> 24 && get(x, y - 1) >>> 24)) continue;
+    if (up.has(v)) rims.push([x, y, up.get(v)]);
+  }
+  for (const [x, y, v] of rims) put(x, y, v);
+  // A selective outline one fine pixel thin, from each neighbour's own color.
+  const ink = rgba(pal.outline.ink), sel = pal.outline.sel ?? { lit: pal.outline.tint, dark: pal.outline.tint }, add = [];
+  for (let y = -1; y <= h; y++) for (let x = -1; x <= w; x++) {
+    if (get(x, y) >>> 24) continue;
+    const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([ex, ey]) => [ex, ey, get(x + ex, y + ey)]).filter(([, , v]) => v >>> 24 === 255);
+    if (!nb.length) continue;
+    const litSide = nb.some(([ex, ey]) => ex === 1 || ey === 1), shadeSide = nb.some(([ex, ey]) => ex === -1 || ey === -1);
+    const t = litSide && !shadeSide ? sel.lit : sel.dark, n = unpackOf(nb[0][2]);
+    add.push([x, y, packOf(hx([0, 1, 2].map((i) => Math.round(n[i] * t + ink[i] * (1 - t)))))]);
+  }
+  for (const [x, y, v] of add) put(x, y, v);
+  // Tints, as before (on the fine grid): an angry flush on the face, the screen's light below.
+  const tint = (x, y, c, a) => { const v = get(x, y); if (!(v >>> 24)) return; const o = unpackOf(v); put(x, y, packOf(hx([0, 1, 2].map((i) => Math.round(o[i] * (1 - a) + c[i] * a))))); };
+  if (face === "angry") {
+    const s0 = skin[0];
+    for (let y = 12; y <= 43; y++) for (let x = 28; x <= 59; x++) if (get(x, y) === s0) tint(x, y, [229, 83, 75], 70 / 255);
+    for (const [ax, ay] of [[31, 2], [33, 2], [32, 3], [31, 4], [33, 4]]) for (const [i, j] of [[0, 0], [1, 0], [0, 1], [1, 1]]) put(ax * 2 + i, ay * 2 + j, packOf("#e5534b"));
+  }
+  for (let y = 32; y < h; y++) for (let x = 24; x <= 63; x++) if (get(x, y) >>> 24 === 255) tint(x, y, [120, 220, 214], 26 / 255);
+  return F;
+}
+const seatedFine = (F) => { const o = new P.Buf(WS_W * 2, WS_H * 2); for (let y = 0; y < F.h; y++) for (let x = 0; x < F.w; x++) { const v = F.px[y * F.w + x]; if (v >>> 24) o.px[(y + DEV_AT[1] * 2) * o.w + x + DEV_AT[0] * 2] = v; } return o; };
+const portraitFine = (look, face, pal) => P.crop(developerFine(look, face, pal), PORTRAIT[0] * 2, PORTRAIT[1] * 2, PORTRAIT[2] * 2, PORTRAIT[3] * 2);
+
+module.exports = { Canvas, LEGACY, LOOKS, FACES, developer, seated, portrait, refined, developerFine, seatedFine, portraitFine, epx, mix, lit, shade, rgba, hx, pyRound, same3, INK, DEV_AT, PORTRAIT };

@@ -238,8 +238,9 @@ logs), `agents.js` (per-agent settings and the screen reader),
   second from the left so there is one, `wall-4` a glass door with an exit sign, `wall-3` a
   pegboard, then `wall-0`, `wall-2` a "Design Build Grow" poster, `wall-3` again) and
   `office/floor.png` (480 x 384, red-brown planks) under everything; `FLOOR_BG` fills while tiles
-  load. The clock's face has no hands: `clockHands()` draws them as 2px squares (one art pixel
-  each, pixel-perfect lines: hour 4, minute 6, a red pin) at `CLOCK` from the time now; a timer draws
+  load. The clock's face has no hands: `clockHands()` draws them as 1px squares (one fine pixel
+  each, `FP`: half an art pixel; pixel-perfect lines: hour 8, minute 12, a dark hub with a red
+  pin) at `CLOCK` from the time now; a timer draws
   the office again 0.3 s after each new minute starts (also for the durations on labels and
   faces), in Lite mode too. No room boxes, no borders.
 - **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
@@ -320,8 +321,13 @@ logs), `agents.js` (per-agent settings and the screen reader),
   thin strip where two bands meet; outlines from each part's own dark, lighter toward the light;
   shadows and lamp or screen light see-through. The people keep the shapes and faces they were
   first drawn with (`people.js` was ported from the first art script and checked pixel for
-  pixel); `refined()` shades them. Each art pixel is a 4 x 4 block of device pixels shown at 2
-  logical px (`PX` in office.js): one to one on a 2x screen, exactly half on a 1x one. A
+  pixel); `refined()` shades them, and `developerFine()` takes them to the fine grid (EPX on the
+  big shapes only, so eyes, glasses and mouths keep their pixels; then one-pixel glints, outline
+  and lit edges, hair strands, shirt creases). Layout is in art pixels (units); every sprite is
+  drawn on a grid twice as fine (`Fine` in lib.js: 2 x 2 fine pixels a unit, `fset`/`fR`/`fline`
+  for fine pixels; outlines, edges, lines and writing one fine pixel thin; signs in a 5 x 7
+  face). A fine pixel is a 2 x 2 block of device pixels shown at 1 logical px, a unit at 2 (`PX`
+  in office.js): one to one on a 2x screen, exactly half on a 1x one. A
   workstation is 64 x 56 art px; `DEV_AT` (people.js), `MONITOR` and `PLATE` (workstation.js)
   must match `PLATE` and the "+" position in office.js. Portraits for the window's head are
   24 x 24 crops (shown 48 x 48). `FLOOR_BG` in office.js is the floor tile's average color.

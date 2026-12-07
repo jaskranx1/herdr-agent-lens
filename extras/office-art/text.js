@@ -1,15 +1,84 @@
-// Lettering for signs, posters and boards: the codixel 3 x 5 capitals (P.FONT), one art pixel per
-// dot, so a sign reads as pixel art next to the rest (never a vector font over the art).
+// Lettering for signs, posters and boards. On the fine grid (lib.js Fine) letters are drawn in a
+// 5 x 7 pixel font of capitals and digits, one fine pixel per dot (crisp, half a unit each); on a
+// unit picture, the codixel 3 x 5 capitals (P.FONT). Never a vector font over the art.
 const { P } = require("./lib.js");
-const ADV = 4;   // a glyph's advance (3 wide and a gap); a space is 3
-/** Width of `str` in art pixels (bold adds one per glyph). */
-function measure(str, bold = false) {
+// 5 x 7 capitals, digits and a few marks, rows top to bottom ("#" a dot).
+const G7 = {
+  A: [".###.", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  B: ["####.", "#...#", "#...#", "####.", "#...#", "#...#", "####."],
+  C: [".###.", "#...#", "#....", "#....", "#....", "#...#", ".###."],
+  D: ["####.", "#...#", "#...#", "#...#", "#...#", "#...#", "####."],
+  E: ["#####", "#....", "#....", "####.", "#....", "#....", "#####"],
+  F: ["#####", "#....", "#....", "####.", "#....", "#....", "#...."],
+  G: [".###.", "#...#", "#....", "#..##", "#...#", "#...#", ".###."],
+  H: ["#...#", "#...#", "#...#", "#####", "#...#", "#...#", "#...#"],
+  I: [".###.", "..#..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  J: ["..###", "...#.", "...#.", "...#.", "...#.", "#..#.", ".##.."],
+  K: ["#...#", "#..#.", "#.#..", "##...", "#.#..", "#..#.", "#...#"],
+  L: ["#....", "#....", "#....", "#....", "#....", "#....", "#####"],
+  M: ["#...#", "##.##", "#.#.#", "#.#.#", "#...#", "#...#", "#...#"],
+  N: ["#...#", "#...#", "##..#", "#.#.#", "#..##", "#...#", "#...#"],
+  O: [".###.", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  P: ["####.", "#...#", "#...#", "####.", "#....", "#....", "#...."],
+  Q: [".###.", "#...#", "#...#", "#...#", "#.#.#", "#..#.", ".##.#"],
+  R: ["####.", "#...#", "#...#", "####.", "#.#..", "#..#.", "#...#"],
+  S: [".####", "#....", "#....", ".###.", "....#", "....#", "####."],
+  T: ["#####", "..#..", "..#..", "..#..", "..#..", "..#..", "..#.."],
+  U: ["#...#", "#...#", "#...#", "#...#", "#...#", "#...#", ".###."],
+  V: ["#...#", "#...#", "#...#", "#...#", "#...#", ".#.#.", "..#.."],
+  W: ["#...#", "#...#", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+  X: ["#...#", "#...#", ".#.#.", "..#..", ".#.#.", "#...#", "#...#"],
+  Y: ["#...#", "#...#", ".#.#.", "..#..", "..#..", "..#..", "..#.."],
+  Z: ["#####", "....#", "...#.", "..#..", ".#...", "#....", "#####"],
+  0: [".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."],
+  1: ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+  2: [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+  3: ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
+  4: ["...#.", "..##.", ".#.#.", "#..#.", "#####", "...#.", "...#."],
+  5: ["#####", "#....", "####.", "....#", "....#", "#...#", ".###."],
+  6: [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
+  7: ["#####", "....#", "...#.", "..#..", ".#...", ".#...", ".#..."],
+  8: [".###.", "#...#", "#...#", ".###.", "#...#", "#...#", ".###."],
+  9: [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+  ".": [".", ".", ".", ".", ".", ".", "#"],
+  ",": ["..", "..", "..", "..", "..", ".#", "#."],
+  "!": ["#", "#", "#", "#", "#", ".", "#"],
+  "?": [".###.", "#...#", "....#", "...#.", "..#..", ".....", "..#.."],
+  "-": ["...", "...", "...", "###", "...", "...", "..."],
+  "+": [".....", "..#..", "..#..", "#####", "..#..", "..#..", "....."],
+  ":": [".", ".", "#", ".", ".", "#", "."],
+  "/": ["....#", "...#.", "...#.", "..#..", ".#...", ".#...", "#...."],
+  "'": ["#", "#", ".", ".", ".", ".", "."],
+  "&": [".##..", "#..#.", "#.#..", ".#...", "#.#.#", "#..#.", ".##.#"],
+};
+const GAP7 = 1, SPACE7 = 3;
+const fine = (b) => (b.K || 1) > 1;
+/** Width of `str` in units (on the fine grid a fraction when it's an odd number of pixels). */
+function measure(str, bold = false, b = null) {
+  if (b && fine(b)) {
+    let w = 0;
+    for (const ch of String(str).toUpperCase()) w += ch === " " ? SPACE7 : (G7[ch]?.[0].length ?? 5) + GAP7 + (bold ? 1 : 0);
+    return Math.max(0, w - GAP7) / b.K;
+  }
   let w = 0;
-  for (const ch of String(str).toUpperCase()) w += ch === " " ? 3 : ADV + (bold ? 1 : 0);
+  for (const ch of String(str).toUpperCase()) w += ch === " " ? 3 : 4 + (bold ? 1 : 0);
   return Math.max(0, w - 1);
 }
-/** Writes `str` at (x, y) in `col` ([r,g,b]); bold doubles each dot's column. Returns its width. */
+/** Writes `str` with its top left at units (x, y) in `col` ([r,g,b]); bold doubles each dot's
+ *  column. Returns its width in units. */
 function letter(b, x, y, str, col, { bold = false, a = 1 } = {}) {
+  if (fine(b)) {
+    const X = b.fx(x), Y = b.fx(y);
+    let cx = X;
+    for (const ch of String(str).toUpperCase()) {
+      if (ch === " ") { cx += SPACE7; continue; }
+      const g = G7[ch];
+      if (!g) { cx += 5 + GAP7; continue; }
+      g.forEach((row, j) => [...row].forEach((d, i) => { if (d === "#") { b.fset(cx + i, Y + j, col, a); if (bold) b.fset(cx + i + 1, Y + j, col, a); } }));
+      cx += g[0].length + GAP7 + (bold ? 1 : 0);
+    }
+    return (cx - X - GAP7) / b.K;
+  }
   let cx = x;
   for (const ch of String(str).toUpperCase()) {
     if (ch === " ") { cx += 3; continue; }
@@ -18,8 +87,8 @@ function letter(b, x, y, str, col, { bold = false, a = 1 } = {}) {
       b.set(cx + i, y + j, col, a);
       if (bold) b.set(cx + i + 1, y + j, col, a);
     }
-    cx += ADV + (bold ? 1 : 0);
+    cx += 4 + (bold ? 1 : 0);
   }
   return cx - x - 1;
 }
-module.exports = { letter, measure };
+module.exports = { letter, measure, G7 };

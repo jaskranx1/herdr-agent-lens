@@ -1,7 +1,7 @@
 // The rest of the props, refined the same way (sizes fixed: office.js lays them out): hue-shifted
 // ramps per material, one light (top left), recessed panels shadowed top-left and lit
 // bottom-right, round things shaded as round, outlines from each part's own dark.
-const { P, Art, ramp, band, lambert, selout, rim, shadow, glow, hex, closeHoles } = require("./lib.js");
+const { P, Art, Fine, ramp, band, lambert, selout, rim, shadow, glow, hex, closeHoles } = require("./lib.js");
 const { pillow } = require("./sofa.js");
 const { Canvas, INK } = require("./people.js");
 const WALNUT = ramp(6, { hue: 20, shift: 14, sat: 0.42, satDrop: 0.3, light: [0.09, 0.42] });
@@ -67,19 +67,28 @@ function bookshelf() {
   return finish(b, [26, 14, 7], [1, 37, 57, 0.55, 1]);
 }
 function rack(ledsOut = []) {
-  const rnd = P.rng(5), b = new Art(26, 58), M = MET;
-  b.R(1, 2, 24, 55, M[0]); b.row(2, 1, 24, M[3]); b.col(1, 3, 55, M[2]); b.col(24, 3, 55, M[0]);
-  b.R(3, 4, 22, 53, M[1]);
+  const rnd = P.rng(5), b = new Fine(26, 58), M = MET, K = b.K, X = (u) => u * K, E = (u) => (u + 1) * K - 1;
+  // A server cabinet: a dark steel case lit along its top and left, rails with screw holes, units
+  // stacked in it (a lit top edge, drive bays with handles, a row of status lights in each, a vent
+  // grille), the feet. `ledsOut` gets every status light (fine x, y, color) for the blinking layer.
+  b.fR(X(1), X(2), E(24), E(55), M[0]); b.frow(X(2), X(1), E(24), M[4]); b.frow(X(2) + 1, X(1), E(24), M[3]); b.fcol(X(1), X(2) + 1, E(55), M[3]); b.fcol(X(1) + 1, X(2) + 2, E(55), M[2]); b.fcol(E(24), X(2) + 1, E(55), M[0]);
+  b.fR(X(3), X(4), E(22), E(53), M[1]);
+  for (const rx of [X(3), E(22) - 1]) { b.fcol(rx, X(4), E(53), M[2]); b.fcol(rx + 1, X(4), E(53), M[1]); for (let y = X(4) + 2; y < E(53); y += 4) b.fset(rx + (rx < X(10) ? 0 : 1), y, M[0]); }
   const leds = [[88, 224, 139], [88, 224, 139], [79, 209, 193], [229, 178, 79], [47, 90, 62], [47, 90, 62]];
   for (let y = 4; y < 52; y += 4) {
-    b.row(y, 4, 21, M[2]); b.row(y + 3, 3, 22, M[0]);                // each unit: a lit top edge, a gap
-    for (let x = 5; x < 12; x++) if (rnd() < 0.5) { const col = leds[Math.floor(rnd() * leds.length)]; b.set(x, y + 1, col); ledsOut.push([x, y + 1, col]); }
-    for (let x = 14; x < 21; x += 2) { b.set(x, y + 1, M[0]); b.set(x, y + 2, M[0]); }
+    const Y = X(y), F = X(5), L = E(20);
+    b.fR(F, Y, L, Y + 6, M[1]); b.frow(Y, F, L, M[3]); b.frow(Y + 6, F, L, M[0]); b.frow(Y + 7, X(3), E(22), M[0]);
+    b.fcol(F, Y + 1, Y + 5, M[2]); b.fcol(L, Y + 1, Y + 5, M[0]);
+    // Drive bays on the left: a face lit at its top, a tiny handle; the lights over them.
+    for (let x = F + 2; x < X(12); x += 4) { b.fR(x, Y + 2, x + 2, Y + 5, M[2]); b.frow(Y + 2, x, x + 2, M[3]); b.fset(x + 1, Y + 4, M[0]); }
+    for (let x = F + 3; x < X(12) - 1; x += 3) if (rnd() < 0.6) { const col = leds[Math.floor(rnd() * leds.length)]; b.fset(x, Y + 1, col); b.fset(x + 1, Y + 1, col); ledsOut.push([x, Y + 1, col]); }
+    // The vent grille on the right.
+    for (let x = X(14); x < E(19); x += 2) b.fcol(x, Y + 2, Y + 4, M[0]);
   }
-  b.dots([[3, 56], [4, 56], [21, 56], [22, 56]], M[0]);
+  b.fR(X(3), X(56), E(4), E(56), M[0]); b.fR(X(21), X(56), E(22), E(56), M[0]); b.frow(X(56), X(3), E(4), M[2]); b.frow(X(56), X(21), E(22), M[2]);
   rim(b, M);
   finish(b, [6, 7, 10], [1, 25, 57, 0.6, 1]);
-  for (let y = 5; y < 52; y += 4) b.set(4, y + 1, [88, 224, 139], 0.16);   // the lights glow a little (still)
+  for (const [x, y, col] of ledsOut) { b.fset(x, y + 1, col, 0.18); b.fset(x + 1, y + 1, col, 0.18); }                    // the lights glow a little (still)
   return b;
 }
 function whiteboard() {
@@ -191,33 +200,44 @@ function meeting() {
   glow(b, 60, 28, 18, 5, hex("#ffd28a"), 0.14, true);
   return b;
 }
-// Speech bubbles: the same shapes and signs; the fill lit along its top, a step down along its
-// bottom (it reads round), the dark outline kept (they're signals: they must read at a glance).
+// Speech bubbles: the same shapes and signs on the fine grid: a rounded body lit along its top,
+// a step down along its bottom (it reads round), a tail, the dark outline one fine pixel thin
+// (they're signals: they must read at a glance), the signs drawn in strokes two pixels wide.
 function bubble(kind, dots = 3) {
-  const b = new Art(18, 15), fill = hex({ think: "#f7f5f0", tired: "#f7f5f0", alert: "#f08a5d", error: "#e5534b", done: "#4ad07f" }[kind]);
+  const b = new Fine(18, 15), fill = hex({ think: "#f7f5f0", tired: "#f7f5f0", alert: "#f08a5d", error: "#e5534b", done: "#4ad07f" }[kind]);
   const [h, s, l] = P.toHsl(fill), lo = P.hsl((h + (h < 60 || h > 240 ? -6 : 6) + 360) % 360, Math.min(1, s + 0.04), l - 0.08), hi = P.hsl(h, Math.max(0, s - 0.1), Math.min(0.97, l + 0.1));
-  b.row(0, 2, 15, fill); b.R(1, 1, 16, 8, fill); b.row(9, 2, 15, fill);
-  b.dots([[3, 10], [4, 10], [5, 10], [2, 11], [3, 11], [1, 12]], fill);
-  b.row(1, 3, 14, hi);
-  b.row(9, 2, 15, lo); b.row(8, 13, 16, lo); b.dots([[3, 11], [1, 12], [5, 10]], lo);
+  const X0 = 1, Y0 = 1, X1 = 34, Y1 = 19, R = 4;
+  for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+    const ex = x < X0 + R ? X0 + R - x : x > X1 - R ? x - (X1 - R) : 0, ey = y < Y0 + R ? Y0 + R - y : y > Y1 - R ? y - (Y1 - R) : 0;
+    if (ex && ey && ex * ex + ey * ey > R * R + 1) continue;
+    b.fset(x, y, y >= Y1 - 1 || (x >= X1 - 1 && y > Y0 + 8) ? lo : fill);
+  }
+  b.frow(Y0 + 1, X0 + 4, X1 - 5, hi); b.fdots([[X0 + 2, Y0 + 3], [X0 + 3, Y0 + 2]], hi);
+  // The tail: down and to the left.
+  for (const [y, x0, x1] of [[20, 6, 11], [21, 5, 9], [22, 4, 7], [23, 3, 5], [24, 2, 3]]) b.frow(y, x0, x1, y > 21 ? lo : fill);
   const ink = hex("#14130f"), white = [255, 255, 255];
-  if (kind === "think") for (const x of [4, 8, 12].slice(0, dots)) b.R(x, 4, x + 1, 5, ink);
-  else if (kind === "alert") { b.R(8, 2, 9, 5, white); b.R(8, 7, 9, 7, white); }
-  else if (kind === "error") for (let i = 0; i < 5; i++) b.dots([[6 + i, 2 + i], [7 + i, 2 + i], [11 - i, 2 + i], [12 - i, 2 + i]], white);
-  else if (kind === "done") { b.dots([[4, 5], [5, 6], [6, 7], [7, 6], [8, 5], [9, 4], [10, 3], [11, 2]], ink); b.dots([[5, 5], [6, 6], [7, 5], [8, 4], [9, 3], [10, 2]], ink); }
-  else if (kind === "tired") b.dots([[3, 5], [4, 4], [5, 4], [6, 5], [7, 6], [8, 6], [9, 5], [10, 4], [11, 4], [12, 5], [13, 6], [14, 6]], ink);
-  // the dark outline (4 neighbours), kept from the first bubbles
+  const stroke = (pts, c) => { for (let i = 1; i < pts.length; i++) { b.fline(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1], c); b.fline(pts[i - 1][0] + 1, pts[i - 1][1], pts[i][0] + 1, pts[i][1], c); b.fline(pts[i - 1][0], pts[i - 1][1] + 1, pts[i][0], pts[i][1] + 1, c); } };
+  if (kind === "think") for (const x of [9, 17, 25].slice(0, dots)) { b.fR(x - 1, 9, x + 2, 11, ink); b.fR(x, 8, x + 1, 12, ink); }
+  else if (kind === "alert") { b.fR(16, 4, 19, 6, white); b.fR(16, 7, 19, 11, white); b.fclear([]); b.frow(11, 17, 18, white); b.fR(17, 12, 18, 12, white); b.fR(16, 14, 19, 16, white); b.fdots([[16, 4], [19, 4], [16, 16], [19, 16]], fill); }
+  else if (kind === "error") { stroke([[12, 5], [22, 15]], white); stroke([[22, 5], [12, 15]], white); }
+  else if (kind === "done") { stroke([[9, 10], [13, 14], [24, 4]], ink); b.fline(9, 11, 13, 15, ink); }
+  else if (kind === "tired") { const pts = []; for (let x = 6; x <= 29; x++) pts.push([x, Math.round(10 + Math.sin((x - 6) / 23 * Math.PI * 2) * 2.5)]); for (const [x, y] of pts) { b.fset(x, y, ink); b.fset(x, y + 1, ink); } }
+  // The dark outline (4 neighbours).
   const add = [];
   for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (!(b.at(x, y) >>> 24) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (b.at(x + dx, y + dy) >>> 24) === 255)) add.push([x, y]);
-  for (const [x, y] of add) b.set(x, y, hex("#0f0c0b"));
+  for (const [x, y] of add) b.fset(x, y, hex("#0f0c0b"));
   return b;
 }
-// Zzz over a sleeper: as it was (a sign, kept exactly).
+// Zzz over a sleeper: a big Z and a small one in lavender, strokes two pixels wide, an outline.
 function zzz() {
-  const c = new Canvas(16, 15), z = "#c1b5e8", z2 = "#9c8fd0";
-  c.row(0, 9, 14, z); c.dots([[13, 1], [12, 2], [11, 3], [10, 4]], z); c.row(5, 9, 14, z);
-  c.row(7, 3, 7, z2); c.dots([[6, 8], [5, 9], [4, 10]], z2); c.row(11, 3, 7, z2);
-  c.outline(INK);
-  return c.toBuf(P);
+  const b = new Fine(16, 15), z = hex("#c1b5e8"), z2 = hex("#9c8fd0");
+  const Z = (x0, y0, w, h, c) => { b.fR(x0, y0, x0 + w - 1, y0 + 1, c); b.fR(x0, y0 + h - 2, x0 + w - 1, y0 + h - 1, c);
+    for (let i = 0; i <= h - 4; i++) { const x = Math.round(x0 + w - 2 - (w - 2) * i / (h - 4)); b.fR(x, y0 + 2 + i, x + 1, y0 + 2 + i, c); } };
+  Z(17, 1, 12, 11, z); b.frow(1, 17, 27, hex("#e4dcfb"));
+  Z(5, 15, 9, 8, z2); b.frow(15, 5, 12, z);
+  const add = [];
+  for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) if (!(b.at(x, y) >>> 24) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => (b.at(x + dx, y + dy) >>> 24) === 255)) add.push([x, y]);
+  for (const [x, y] of add) b.fset(x, y, hex("#1a1426"));
+  return b;
 }
 module.exports = { bookshelf, rack, whiteboard, floorLamp, cooler, coffee, meeting, bubble, zzz, HONEY, WALNUT };

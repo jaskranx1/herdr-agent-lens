@@ -79,8 +79,10 @@ const sprite = (name) => `${ROOT}/office/${name}.png`;
 // Which wall goes where along the top (extras/office-art wallAt): a print, the clock (second from
 // the left: one clock), the glass door, a pegboard, then print, poster, pegboard again.
 const wallAt = (i) => (i < 4 ? [0, 1, 4, 3][i] : [0, 2, 3][(i - 4) % 3]);
-// The clock's centre on its wall (extras/office-art/wall.js CLOCK), in the floor's coordinates.
-const CLOCK = { left: WALL_W + 104 * PX, top: 20 * PX };
+// The clock's centre on its wall (extras/office-art/wall.js CLOCK: the fine pixel just past art
+// pixel 104, 20), in the floor's coordinates; FP: a fine pixel (half an art pixel).
+const FP = PX / 2;
+const CLOCK = { left: WALL_W + 104 * PX + FP, top: 20 * PX + FP };
 // Where the espresso machine's cup stands on the kitchen counter (kitchen.js), in art pixels.
 const CUP_AT = [14.5, 45];
 // Where a hot drink stands on desks 0, 2 and 3 (workstation.js STEAM_AT), in art pixels.
@@ -136,11 +138,13 @@ function handPixels(angle, len) {
     return !(a[0] !== b[0] && a[1] !== b[1] && (a[0] === p[0] || a[1] === p[1]) && (b[0] === p[0] || b[1] === p[1]));
   });
 }
-/** The wall clock's hands at `date`: the hour hand 4 art pixels long, the minute hand 6, a red pin. */
+/** The wall clock's hands at `date`, in fine pixels (half an art pixel) from the face's centre:
+ * the hour hand 8 long, the minute hand 12, one pixel thin; a dark hub with a red pin. */
 function clockHands(date) {
   const m = date.getMinutes(), h = (date.getHours() % 12) + m / 60;
   const at = new Map();
-  for (const [x, y] of [...handPixels((h / 12) * 2 * Math.PI, 4.2), ...handPixels((m / 60) * 2 * Math.PI, 6.2)]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
+  for (const [x, y] of [...handPixels((h / 12) * 2 * Math.PI, 8.2), ...handPixels((m / 60) * 2 * Math.PI, 12.2)]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
+  for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
   at.set("0,0", [0, 0, "#c8463c"]);
   return [...at.values()];
 }
@@ -812,7 +816,7 @@ export class Office {
       if (motion) tiles.push(layer(`wall-${v}-lights`, turn(FLIPS.city, 5 * i + 3), 2 * STEP));
     }
     if (w > CLOCK.left + 8 * PX) {
-      for (const [x, y, col] of clockHands(new Date())) tiles.push(div().absolute().left(CLOCK.left + x * PX).top(CLOCK.top + y * PX).size(PX).bg(col));
+      for (const [x, y, col] of clockHands(new Date())) tiles.push(div().absolute().left(CLOCK.left + x * FP).top(CLOCK.top + y * FP).size(FP).bg(col));
     }
     for (let y = WALL_H; y < h; y += FLOOR_H) {
       for (let x = 0; x < w; x += FLOOR_W) tiles.push(image(sprite("floor")).absolute().left(x).top(y).w(FLOOR_W).h(FLOOR_H));
