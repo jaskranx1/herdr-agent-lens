@@ -1,7 +1,8 @@
 // Agent Lens office: one pixel office at night, across the window, in place of the sidebar and the
 // workbench. A plank floor runs under everything below a back wall with windows on the city; each
 // project is a team of desks on it (a sign with its name and status, its desks, props in the
-// gaps); each agent is a developer at a desk: a name of their own (store.js), the agent's logo on
+// gaps); the office's other areas stand around them (boards, a kitchen, a lounge, a meeting
+// table, a library with a cat asleep, a copy corner); each agent is a developer at a desk: a name of their own (store.js), the agent's logo on
 // the back of the monitor, a face that says how it's doing (mood.js expressionOf), and a name card
 // under the desk. Free desks (their lamp off) start agents. Clicking a developer opens the agent
 // window over the office (ctx.js openPopup: Terminal, Understand, Activity).
@@ -10,7 +11,8 @@
 // pixel). Motion: none in Lite mode. Otherwise the scene moves in steps, like a flip-book (`flip`,
 // stepped natively by gpui frames(): no timers, render never runs for it): the status bubbles
 // ("…" dots, a sleeper's zzz, a bob when an agent needs you), steam over hot drinks, a screen's
-// light on a working face, the server rack's lights, city windows, the team screen. A face change
+// light on a working face, the server rack's lights, city windows, the cat breathing, the lava
+// lamp. A face change
 // moves smoothly for under a second (gpui .loop/.transition: a hop, a shake, an arrival). The
 // wall clock shows the real time (drawn again on each new minute, also in Lite mode).
 //
@@ -43,37 +45,46 @@ const MARGIN = 28;           // the office's sides
 const TEAM_GAP_X = 56;       // between teams side by side
 const TEAM_GAP_Y = 32;       // between rows of teams
 const SIGN_H = 40;           // a team's sign, above its desks
-const WALL_H = 44 * PX;      // the back wall along the office's top (office/wall-0.png … wall-3.png)
+const WALL_H = 56 * PX;      // the back wall along the office's top (office/wall-0.png … wall-4.png)
 const WALL_W = 240 * PX;
 const FLOOR_W = 240 * PX;    // one floor tile (office/floor.png), repeated under everything
 const FLOOR_H = 192 * PX;
-const FLOOR_BG = "#3e271f";  // the planks' color, under the tiles while they load
+const FLOOR_BG = "#5c321d";  // the planks' color, under the tiles while they load
 const BAR_ROOM = 76;         // below the last team: the floating bar's room
 // On the monitor's back (extras/office-art/workstation.js PLATE): where the agent's logo goes.
 const PLATE = { left: 28 * PX, top: 32 * PX, w: 8 * PX, h: 6 * PX };
-// Props for a team's free cells: [sprite, art width, art height]; the wide ones take two cells.
-const PROPS = [["shelf", 38, 58], ["plant", 34, 52], ["rack", 26, 58], ["whiteboard", 46, 56], ["lamp", 22, 58], ["snake", 22, 44], ["coatrack", 18, 58]];
-const WIDE = [["meeting", 120, 56], ["sofa", 120, 56]];
-// The office's other areas, each once: a lounge, a kitchen, a library, a meeting corner, the
-// printer's corner. They
-// stand in the floor a row of teams leaves free on its right, then in a row of their own under
-// the teams (as far as the office shows: they never make it scroll).
+// Props for a team's free cells: [sprite, art width, art height]. At most 58 art pixels tall: a
+// taller one would reach the team's sign.
+const PROPS = [["shelf-wide", 68, 58], ["plant-mid", 34, 56], ["rack", 26, 58], ["coatrack", 18, 58], ["snake", 22, 44]];
+// The office's other areas, each once, in this order: planning boards; the kitchen; the lounge;
+// the meeting table; the library (its cat asleep); the copy corner. Their pieces stand in the
+// floor a row of teams leaves free on its right (a set may go on beside the next row), then in
+// rows of their own under the teams; the floor grows to hold them (it scrolls).
 const CORNERS = [
-  [["plant", 34, 52], ["sofa", 120, 56]],
-  [["fridge", 26, 58], ["coffee", 40, 52], ["cooler", 20, 50]],
-  [["shelf", 38, 58], ["lamp", 22, 58], ["shelf", 38, 58]],
-  [["whiteboard", 46, 56], ["meeting", 120, 56]],
-  [["cabinet", 20, 44], ["printer", 34, 40], ["bin", 12, 14]],
+  [["board-flow", 58, 70], ["board-task", 46, 70]],
+  [["cooler", 24, 66], ["counter", 104, 84], ["fridge", 38, 78], ["bin", 12, 14]],
+  [["plant-tall", 38, 78], ["sofa-set", 150, 66], ["beanbag", 32, 26], ["lamp-tall", 22, 78]],
+  [["board-sprint", 64, 72], ["meeting-set", 164, 88]],
+  [["shelf-tall-0", 42, 84], ["lamp-tall", 22, 78], ["easel", 34, 60], ["cat", 50, 30], ["shelf-tall-1", 42, 84]],
+  [["copier", 50, 72], ["files", 38, 62], ["plant-tall", 38, 78], ["lava", 28, 66]],
 ];
+const SET_GAP = 12;          // between a set's pieces
+const SET_SPACE = 40;        // between sets (more when a row of its own has room)
+// The office's own accent: lavender, for its rings and hovers (the art is purple at night).
+const LAV = "#b49cff";
 // Name cards, signs and the office's own bar: dark, rounded, a hairline (the look of its labels).
 const CARD = "#0c0b09";
 const sprite = (name) => `${ROOT}/office/${name}.png`;
 
 // Which wall goes where along the top (extras/office-art wallAt): a print, the clock (second from
-// the left: one clock), a team screen, a cork board, then print, screen, board again.
-const wallAt = (i) => (i === 1 ? 1 : [0, 2, 3][(i === 0 ? 0 : i - 1) % 3]);
-// The clock's centre on its wall (extras/office-art/wall.js CLOCK), in the floor's coordinates.
-const CLOCK = { left: WALL_W + 105 * PX, top: 15 * PX };
+// the left: one clock), the glass door, a pegboard, then print, poster, pegboard again.
+const wallAt = (i) => (i < 4 ? [0, 1, 4, 3][i] : [0, 2, 3][(i - 4) % 3]);
+// The clock's centre on its wall (extras/office-art/wall.js CLOCK: the fine pixel just past art
+// pixel 104, 20), in the floor's coordinates; FP: a fine pixel (half an art pixel).
+const FP = PX / 2;
+const CLOCK = { left: WALL_W + 104 * PX + FP, top: 20 * PX + FP };
+// Where the espresso machine's cup stands on the kitchen counter (kitchen.js), in art pixels.
+const CUP_AT = [14.5, 45];
 // Where a hot drink stands on desks 0, 2 and 3 (workstation.js STEAM_AT), in art pixels.
 const STEAM_AT = { 0: [7.5, 39], 2: [16, 40], 3: [39.5, 38] };
 
@@ -89,7 +100,9 @@ const FLIPS = {
   screen: "##.#...#.##....#",             // a working screen's light changes with what it shows
   steam: ["#.", ".#"],                    // a wisp over a hot drink sways
   leds: ["#..#.##.", "##.#..#."],         // the server rack's lights
-  live: "#.",                             // the team screen's newest point
+  breath: "#..",                          // the cat breathes in, out (1 s steps)
+  lava: "####....",                       // the lava lamp's blobs rise, sink (1 s steps)
+  blink: "###.",                          // the title's "needs you" light
   city: "########........",               // some city windows go dark for a while (1 s steps)
 };
 /** `pic` (w x h, not positioned) shown on the steps of `pattern`, `step` ms each. A run of text,
@@ -125,11 +138,13 @@ function handPixels(angle, len) {
     return !(a[0] !== b[0] && a[1] !== b[1] && (a[0] === p[0] || a[1] === p[1]) && (b[0] === p[0] || b[1] === p[1]));
   });
 }
-/** The wall clock's hands at `date`: the hour hand 3 art pixels long, the minute hand 5, a red pin. */
+/** The wall clock's hands at `date`, in fine pixels (half an art pixel) from the face's centre:
+ * the hour hand 8 long, the minute hand 12, one pixel thin; a dark hub with a red pin. */
 function clockHands(date) {
   const m = date.getMinutes(), h = (date.getHours() % 12) + m / 60;
   const at = new Map();
-  for (const [x, y] of [...handPixels((h / 12) * 2 * Math.PI, 3.2), ...handPixels((m / 60) * 2 * Math.PI, 5.2)]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
+  for (const [x, y] of [...handPixels((h / 12) * 2 * Math.PI, 8.2), ...handPixels((m / 60) * 2 * Math.PI, 12.2)]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
+  for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) at.set(`${x},${y}`, [x, y, "#2b241e"]);
   at.set("0,0", [0, 0, "#c8463c"]);
   return [...at.values()];
 }
@@ -434,7 +449,7 @@ export class Office {
     const tip = `${p.name} · ${a.program?.name ?? "Agent"} in ${zoneName(zone)}\n${f.label}: ${f.detail}\nClick to open · right-click for more`;
     // The card: the agent's logo, "Riya · project", and how they're doing. Its border marks the
     // agent the window shows (teal) and the keyboard's desk.
-    const ring = isOpen ? A(c.secondary, 0.9) : selected ? A(c.secondary, 0.55) : c.w(0.08);
+    const ring = isOpen ? A(LAV, 0.9) : selected ? A(LAV, 0.55) : c.w(0.08);
     const label = this.card(c, ring, [
       agentGlyph(c, a.program, 15),
       v_flex().min_w(0).gap(2)
@@ -447,7 +462,7 @@ export class Office {
           .child(div().min_w(0).truncate().text_size(12).text_color(tone).child(f.label))),
     ]);
     return v_flex().id(`desk-${a.address}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
-      .hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
+      .hover((s) => s.bg(A(LAV, 0.07))).active((s) => s.bg(A(LAV, 0.12)))
       .cursor_pointer()
       .tooltip(tip)
       .on_click((_e, cx) => { this.sel = key; this.open(a, cx); })
@@ -462,9 +477,9 @@ export class Office {
     const key = `t:${t.pane}`;
     const selected = this.sel === key;
     const isOpen = o.open && o.shownTerm === t.terminal;
-    const ring = isOpen ? A(c.secondary, 0.9) : selected ? A(c.secondary, 0.55) : c.w(0.08);
+    const ring = isOpen ? A(LAV, 0.9) : selected ? A(LAV, 0.55) : c.w(0.08);
     return v_flex().id(`term-${t.pane}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
-      .hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
+      .hover((s) => s.bg(A(LAV, 0.07))).active((s) => s.bg(A(LAV, 0.12)))
       .cursor_pointer()
       .tooltip(`${t.name} · a terminal in ${zoneName(zone)}\nClick to open · right-click for more`)
       .on_click((_e, cx) => { this.sel = key; openTerminal(t); cx.notify(); })
@@ -490,7 +505,7 @@ export class Office {
     // An empty chair, the lamp off and the screen dark; a + over the monitor starts an agent here.
     return v_flex().id(`free-${zone.id}-${seat}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
       .tooltip(can.disabled ? can.why : `Start an agent at this desk in ${zoneName(zone)}`)
-      .when(!can.disabled, (e) => e.cursor_pointer().hover((s) => s.bg(c.w(0.04))).active((s) => s.bg(c.w(0.07)))
+      .when(!can.disabled, (e) => e.cursor_pointer().hover((s) => s.bg(A(LAV, 0.07))).active((s) => s.bg(A(LAV, 0.12)))
         .on_click((_e, cx) => { this.sel = key; newAgentIn(zone, seat); cx.notify(); }))
       .child(div().relative().w(SPRITE_W).h(SPRITE_H).flex_none()
         .child(image(sprite(`chair-${o.chair}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
@@ -499,7 +514,7 @@ export class Office {
           .bg(selected ? c.solid : A(CARD, 0.86)).border(1).border_color(selected ? c.solid : c.w(0.2))
           .text_color(selected ? c.solidFg : c.fg2)
           .child(ic("plus", 14)))))
-      .child(this.card(c, selected ? A(c.secondary, 0.55) : c.w(0.08), [
+      .child(this.card(c, selected ? A(LAV, 0.55) : c.w(0.08), [
         div().size(15).flex_none().rounded_full().border(1).border_color(c.w(0.18)),
         v_flex().min_w(0).gap(2)
           .child(div().truncate().text_size(13).font_weight(500).text_color(c.fg2).child("Free desk"))
@@ -507,19 +522,23 @@ export class Office {
       ]));
   }
 
-  /** A prop standing on the floor (its base in line with the desks'). `span`: cells it takes. */
-  prop([name, w, h], span = 1) {
+  /** A prop standing on the floor in a cell (its base in line with the desks'). */
+  prop([name, w, h]) {
     const base = CELL_TOP + SPRITE_H;
-    return v_flex().w(span * CELL_W + (span - 1) * GAP).h(CELL_H).flex_none().items_center().justify_end().pb(CELL_H - base)
+    return v_flex().w(CELL_W).h(CELL_H).flex_none().items_center().justify_end().pb(CELL_H - base)
       .child(this.propArt(name, w, h));
   }
 
-  /** A prop's art and what moves on it (never in Lite mode): the rack's lights, the kitchen's steam. */
+  /** A prop's art and what moves on it (never in Lite mode): the rack's lights, the espresso's
+   *  steam, the cat breathing, the lava lamp's blobs. */
   propArt(name, w, h) {
     const box = div().relative().w(w * PX).h(h * PX).flex_none().child(image(sprite(name)).absolute().left(0).top(0).w(w * PX).h(h * PX));
     if (lite()) return box;
-    if (name === "rack") return box.children(FLIPS.leds.map((steps, k) => flip(image(sprite(`rack-leds-${k}`)), w * PX, h * PX, steps).absolute().left(0).top(0)));
-    if (name === "coffee") return box.children(this.steam([22, 17]));
+    const layer = (pic, steps, step) => flip(image(sprite(pic)), w * PX, h * PX, steps, step).absolute().left(0).top(0);
+    if (name === "rack") return box.children(FLIPS.leds.map((steps, k) => layer(`rack-leds-${k}`, steps)));
+    if (name === "counter") return box.children(this.steam(CUP_AT));
+    if (name === "cat") return box.child(layer("cat-breath", FLIPS.breath, 2 * STEP));
+    if (name === "lava") return box.child(layer("lava-flow", FLIPS.lava, 2 * STEP));
     return box;
   }
 
@@ -545,9 +564,8 @@ export class Office {
       if (x) add(this.person(c, x.a, x.p, faces[x.a.address], s, { ...o, chair, desk }), { key: `a:${x.a.address}`, a: x.a, seat });
       else add(this.freeDesk(c, s, seat, { chair, desk }), { key: `f:${s.id}:${seat}`, seat });
     }
-    // The last row's free cells hold props: a meeting table or a sofa corner when two are free.
-    let free = total % cols === 0 ? 0 : cols - (total % cols);
-    if (free >= 2) { cells.push(this.prop(WIDE[zi % WIDE.length], 2)); free -= 2; }
+    // The last row's free cells hold props.
+    const free = total % cols === 0 ? 0 : cols - (total % cols);
     for (let k = 0; k < free; k++) cells.push(this.prop(PROPS[(zi * 3 + k) % PROPS.length]));
     const rows = Math.ceil(total / cols);
     const w = cols * CELL_W + (cols - 1) * GAP;
@@ -562,7 +580,7 @@ export class Office {
     // the most urgent state, and + for a new agent. Dark cards on the floor; the project shown now
     // has a teal edge.
     const pill = (el, ring = c.w(0.08)) => el.h(32).px(12).gap(8).items_center().rounded(10).bg(A(CARD, 0.86)).border(1).border_color(ring);
-    const plate = pill(h_flex().min_w(0).flex_shrink_1().overflow_hidden(), s.active ? A(c.secondary, 0.55) : c.w(0.08))
+    const plate = pill(h_flex().min_w(0).flex_shrink_1().overflow_hidden(), s.active ? A(LAV, 0.55) : c.w(0.08))
       .child(div().size(10).flex_none().rounded(4).bg(fill))
       .child(div().id(`zone-name-${s.id}`).min_w(0).flex_shrink(1).truncate().text_size(14).font_weight(500).text_color(s.active ? c.fg : c.fg2)
         .cursor_pointer().hover((x) => x.text_color(c.fg))
@@ -608,42 +626,55 @@ export class Office {
     return { spots, rows, height: y + rowH + BAR_ROOM };
   }
 
-  /** The office's other areas (CORNERS), each once: beside rows of teams with room on their
-   *  right, then rows of their own under the last team. Art only: nothing to click. */
-  corners(rows, W, fromY, H) {
-    const out = [];
-    const width = (set) => set.reduce((n, [, w]) => n + w * PX, 0) + 16 * (set.length - 1);
-    const put = (set, x, base) => {
-      for (const [name, w, h] of set) {
-        out.push(this.propArt(name, w, h).absolute().left(x).top(base - h * PX));
-        x += w * PX + 16;
-      }
-    };
+  /** The office's other areas (CORNERS), in order, piece by piece: as many as fit beside each
+   *  row of teams, the rest in rows of their own from `fromY` down, spread over the floor the
+   *  window shows (`winH`). Art only: nothing to click. Returns { els, bottom }: bottom is where
+   *  the last row of its own ends (0 when there is none). */
+  corners(rows, W, fromY, winH) {
+    const items = CORNERS.flatMap((set, si) => set.map(([name, w, h]) => ({ name, w, h, si })));
     const baseOf = (y) => y + SIGN_H + CELL_TOP + SPRITE_H; // where a row's first desks stand
-    let next = 0;
+    let n = 0;
+    const fill = (room) => {
+      const out = [];
+      let used = 0;
+      while (n < items.length) {
+        const it = items[n], last = out.at(-1), gap = !last ? 0 : last.si === it.si ? SET_GAP : SET_SPACE;
+        if (used + gap + it.w * PX > room) break;
+        used += gap;
+        out.push({ ...it, x: used });
+        used += it.w * PX;
+        n++;
+      }
+      return { out, used };
+    };
+    const els = [];
+    // `spread`: the room left over goes between sets (up to 140 px each); the row is centred.
+    const put = ({ out, used }, x0, room, base, spread) => {
+      const breaks = out.filter((it, i) => i && it.si !== out[i - 1].si).length;
+      const extra = spread && breaks ? Math.min(140, Math.floor((room - used) / breaks)) : 0;
+      const left = x0 + Math.floor((room - used - extra * breaks) / 2);
+      let shift = 0;
+      out.forEach((it, i) => {
+        if (i && it.si !== out[i - 1].si) shift += extra;
+        els.push(this.propArt(it.name, it.w, it.h).absolute().left(left + it.x + shift).top(base - it.h * PX));
+      });
+    };
     for (const r of rows) {
-      if (next >= CORNERS.length) break;
-      const left = r.end + TEAM_GAP_X, room = W - MARGIN - left, w = width(CORNERS[next]);
-      if (w > room) continue;
-      put(CORNERS[next++], left + Math.floor((room - w) / 2), baseOf(r.y));
+      const left = r.end + TEAM_GAP_X, room = W - MARGIN - left;
+      if (room >= 60) put(fill(room), left, room, baseOf(r.y), false);
     }
     const inner = W - 2 * MARGIN, rowH = SIGN_H + CELL_H;
-    for (let y = fromY + TEAM_GAP_Y; next < CORNERS.length && y + rowH <= H - BAR_ROOM + 24; y += rowH + TEAM_GAP_Y) {
-      const picked = [];
-      let used = 0;
-      while (next + picked.length < CORNERS.length) {
-        const w = width(CORNERS[next + picked.length]);
-        if (used + w + picked.length * 96 > inner) break;
-        used += w;
-        picked.push(CORNERS[next + picked.length]);
-      }
-      if (!picked.length) break;
-      next += picked.length;
-      const gap = Math.min(220, Math.floor((inner - used) / (picked.length + 1)));
-      let x = MARGIN + Math.floor((inner - used - gap * (picked.length - 1)) / 2);
-      for (const set of picked) { put(set, x, baseOf(y)); x += width(set) + gap; }
+    const own = [];
+    while (n < items.length) {
+      const f = fill(inner);
+      if (!f.out.length) break;
+      own.push(f);
     }
-    return out;
+    if (!own.length) return { els, bottom: 0 };
+    const left = winH - BAR_ROOM - fromY - own.length * rowH;
+    const gapY = Math.max(TEAM_GAP_Y, Math.min(120, Math.floor(left / (own.length + 1))));
+    own.forEach((f, k) => put(f, MARGIN, inner, baseOf(fromY + gapY + k * (rowH + gapY)), true));
+    return { els, bottom: fromY + own.length * (rowH + gapY) };
   }
 
   // The agent window opens on the agent; the keyboard stays in the office (Esc closes the window, Enter
@@ -724,9 +755,14 @@ export class Office {
     if (needs) parts.push(count(needs, needs === 1 ? "needs you" : "need you").text_color(c.warning));
     if (working) parts.push(count(working, "working"));
     const narrow = this.width && this.width < 640;
-    const title = this.pill(c, h_flex().id("office-title").absolute().top(14).left(16).pl(12).pr(16).gap(8))
+    // A light when agents need you: it blinks (stepped; steady in Lite mode).
+    const light = div().size(8).rounded_full().bg(c.warning);
+    // The title gives way to New project on its right (its counts clip first).
+    const title = this.pill(c, h_flex().id("office-title").absolute().top(14).left(16).pl(12).pr(16).gap(8).max_w(Math.max(150, (this.width || 900) - (narrow ? 96 : 210))))
       .child(art("brandmark").size(22).flex_none())
       .child(div().flex_none().text_size(15).font_weight(500).text_color(c.fg).child("Office"))
+      .when(needs > 0, (e) => e.child(div().id("office-needs").flex_none().tooltip(`${needs} ${needs === 1 ? "agent needs" : "agents need"} you`)
+        .child(lite() ? light : flip(light, 8, 8, FLIPS.blink))))
       .child(h_flex().min_w(0).overflow_hidden().gap(6).items_baseline().text_size(13).text_color(c.fg3)
         .children(parts.flatMap((x, i) => (i ? [div().text_color(A(c.fg3, 0.6)).child("·"), x] : [x]))));
     const add = this.pill(c, h_flex().absolute().top(14).right(16))
@@ -769,7 +805,7 @@ export class Office {
   }
 
   /** The floor and the back wall, under everything: tiles across `w` x `h`; the clock's hands
-   *  at the time now; the city's windows and the team screen moving (never in Lite mode). */
+   *  at the time now; the city's windows going dark and lit again (never in Lite mode). */
   room(w, h) {
     const tiles = [], motion = !lite();
     const tile = (name, x) => image(sprite(name)).absolute().left(x).top(0).w(WALL_W).h(WALL_H);
@@ -778,10 +814,9 @@ export class Office {
       tiles.push(tile(`wall-${v}`, x));
       const layer = (name, steps, step) => flip(image(sprite(name)), WALL_W, WALL_H, steps, step).absolute().left(x).top(0);
       if (motion) tiles.push(layer(`wall-${v}-lights`, turn(FLIPS.city, 5 * i + 3), 2 * STEP));
-      if (motion && v === 2) tiles.push(layer("wall-2-live", FLIPS.live));
     }
     if (w > CLOCK.left + 8 * PX) {
-      for (const [x, y, col] of clockHands(new Date())) tiles.push(div().absolute().left(CLOCK.left + x * PX).top(CLOCK.top + y * PX).size(PX).bg(col));
+      for (const [x, y, col] of clockHands(new Date())) tiles.push(div().absolute().left(CLOCK.left + x * FP).top(CLOCK.top + y * FP).size(FP).bg(col));
     }
     for (let y = WALL_H; y < h; y += FLOOR_H) {
       for (let x = 0; x < w; x += FLOOR_W) tiles.push(image(sprite("floor")).absolute().left(x).top(y).w(FLOOR_W).h(FLOOR_H));
@@ -823,12 +858,13 @@ export class Office {
     if (this.sel && !this.order.some((x) => x.key === this.sel)) this.sel = null;
     const W = Math.max(this.width || 900, 1);
     const { spots, rows, height } = this.place(teams);
-    const H = Math.max(height, this.height || 0);
+    const room = this.corners(rows, W, sp.length ? height - BAR_ROOM : WALL_H + 22 + SIGN_H + CELL_H, this.height || 0);
+    const H = Math.max(height, room.bottom + BAR_ROOM, this.height || 0);
     // One floor: the room's art, then the teams on it, all scrolling together; the office's own
     // controls float over it.
     const floorEl = div().relative().w(W).h(H).flex_none()
       .children(this.room(W, H))
-      .children(this.corners(rows, W, sp.length ? height - BAR_ROOM : WALL_H + 22 + SIGN_H + CELL_H, H))
+      .children(room.els)
       .children(teams.map((t, i) => t.el.absolute().left(spots[i].x).top(spots[i].y)))
       .when(sp.length === 0, (e) => e.child(div().absolute().left(MARGIN).top(WALL_H + 24)
         .child(this.pill(c, h_flex().px(14).text_size(13).text_color(c.fg2).child("No projects yet. Open a folder with New project.")))));
