@@ -165,7 +165,7 @@ export function panelHead() {
   const child = panelChild();
   // The same segmented switcher as the mode bar's (a track, the chosen one in the primary color);
   // the first is named after the mode.
-  return h_flex().size_full().bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft).pl(16).pr(8).gap(10).items_center()
+  return h_flex().size_full().bg(c.side).rounded_t(15).pl(16).pr(8).gap(10).items_center()
     .child(h_flex().flex_1().min_w(0).items_center().child(segmented(c, "lens-panel-tabs", [
       { id: "intel", label: TITLES[mode()] ?? "Agent" },
       { id: "files", label: "Files" },
