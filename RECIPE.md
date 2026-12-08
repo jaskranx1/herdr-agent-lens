@@ -205,7 +205,10 @@ column [header, `work-body` row [`workbench-col` [modebar, `workbench-row` row [
 active) / live / understand / review / activity | `rail`]] | `panel` [panel-head, `panel-body` stack: intel /
 files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `crew.js` and
 `header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
-unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
+unchanged, except: New project, in the office and the sidebar, is `ctx.js newProject`, which
+starts the space in the machine's home (`home()`, or `pwd` there through `exec {on}`), as a
+fresh terminal does: `space.new` with no folder starts in the focused terminal's folder, so it
+opened the project you were in again; and a top-bar tab click in the office opens the tab). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
 logs), `agents.js` (per-agent settings and the screen reader),
 `ai.js` (headless Claude). Art: `art/brandmark.svg` (flat, one color). Fonts: Geist and JetBrains Mono ship with Herdr. Icons: Lucide (ISC) in `icons/`.
 
@@ -357,7 +360,11 @@ logs), `agents.js` (per-agent settings and the screen reader),
   `shared("lens.popup") = {gen}` tells every view (the office's Esc and Enter, the card rings).
   `syncPopup` (run with `syncBuild`) reopens it when Terminal flips between the rich view and the
   real terminal or the agent changes under a terminal. Another rich-view agent needs no reopen:
-  the rich view and the head follow the focused pane.
+  the rich view and the head follow the focused pane. What counts as "the agent" there is
+  `paneAgent()`: the agent in the tab's focused terminal pane, never the tab's other agent. A
+  shell or dev server (no agent) gets only Terminal, its real terminal: no rich view, and the
+  mode bar drops Understand and Activity; `syncBuild` and `popBody` turn either into Terminal
+  when no agent is shown, and `openTerminal` opens on Terminal.
 - **Closing:** the head's ✕ closes by the window's own id (`closeSheet(props().overlay)`); Esc in
   the office and the classic view close it too. When Herdr closes it (its terminal ended, a
   layout switch, a newer one in its place) the head's `close()` calls `popupGone(gen)`, which
@@ -366,8 +373,12 @@ logs), `agents.js` (per-agent settings and the screen reader),
   head closes it (`closeIfDropped`), except right after `closePopup` already did.
 - **The dim behind it** (`openScrim`, sheet.js `Scrim`): Herdr dims only behind dialogs, and a
   dialog would take Esc from the agent's terminal and can't be dragged, so the dim is a window of
-  its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: 0}, frame: "none"}`, role `scrim`,
-  15% black. It opens only with a new agent window, just before it: Herdr puts the window opened
+  its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: scrimTop()}, frame: "none"}`, role
+  `scrim`, 15% black. It starts below the top bar (`scrimTop`: the layout's padding and the `tabs`
+  block, at the zoom; checked: a window there runs off the bottom, clipped), so the bar's tabs
+  still take clicks: in the office a tab click opens that tab in the agent window
+  (header.js -> office.js `openTab`: its agent, else its terminal), where a plain `tab.select`
+  showed nothing (the workbench is hidden). It opens only with a new agent window, just before it: Herdr puts the window opened
   later on top, and a window replaced under its key stays there (popups and dialogs show above
   both; checked 2026-12-07). A press on the dim closes the agent window (stopped, so Herdr doesn't
   drag the dim); the dim closes itself once `lens.popup` is cleared, or 2.5 s after it opened if

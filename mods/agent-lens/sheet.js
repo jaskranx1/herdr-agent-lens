@@ -7,7 +7,7 @@ import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, shared, closeOverlay } from "herdr";
 import { C, A, ROOT, ic, dot, agentGlyph, stop, iconButton } from "./kit.js";
-import { activeContext, officeShown, closeSheet, notePopup, popupGone, popupJustClosed, popupOpen, noteScrim } from "./ctx.js";
+import { activeContext, paneAgent, officeShown, closeSheet, notePopup, popupGone, popupJustClosed, popupOpen, noteScrim } from "./ctx.js";
 import { personOf } from "./store.js";
 import { MARK } from "./projects.js";
 import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent, renameAgent, closeAgent } from "./office.js";
@@ -54,7 +54,7 @@ export class SheetHead {
     if (this.closeIfDropped(cx)) return div().size_full();
     if (!checking() && !officeShown()) return div().size_full();
     const ctx = activeContext();
-    const a = ctx.agent;
+    const a = paneAgent(ctx); // the shown terminal's agent: none for a shell
     const close = iconButton(c, "sheet-close", "x", () => this.closeWindow(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 });
     // Presses on the head's empty parts drag the window (its buttons stop theirs).
     const shell = (kids) => h_flex().id("sheet-head").size_full().pl(14).pr(10).gap(12).items_center()

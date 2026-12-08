@@ -35,7 +35,7 @@ import { expressionOf } from "./mood.js";
 import { seatPeople, personOf, renamePerson, reserveSeat } from "./store.js";
 import { MARK, assignSpaceColors } from "./projects.js";
 import { boundKey, liteSwitch } from "./chrome.js";
-import { setView, closeSheet, setMode, mode, isBuild, openPopup, openTerminal, forgetStalePopup, rawFor, activeContext, syncBuild } from "./ctx.js";
+import { setView, closeSheet, setMode, mode, isBuild, openPopup, openTerminal, newProject, forgetStalePopup, rawFor, activeContext, syncBuild } from "./ctx.js";
 import { canStop, canRestart, canStartAgent, sheetOpen, officeKeys } from "./visibility.js";
 
 const PX = 2;                // logical pixels per art pixel (sizes below are multiples: pixels line up)
@@ -231,6 +231,17 @@ export function openAgent(a) {
     run("layout.select", { stack: "workbench", child: rawFor(a.address) ? "build" : "live" });
   }
   openPopup(m, a);
+}
+
+/** A tab clicked in the top bar while the office shows: it comes forward and opens in the agent
+ *  window, on its agent (the focused pane's, else the first), else its terminal. */
+export function openTab(tabId) {
+  const ps = panes().filter((p) => p.tab === tabId), ag = agents().filter((a) => a.tab === tabId);
+  const a = ag.find((x) => ps.some((p) => p.pane === x.pane && p.focused)) ?? ag[0];
+  run("tab.select", { id: tabId });
+  if (a) return openAgent(a);
+  const p = ps.find((x) => x.focused && x.terminal) ?? ps.find((x) => x.terminal);
+  if (p) openTerminal({ pane: p.pane, terminal: p.terminal });
 }
 
 /** Stops what the agent is doing: Esc in it, its own interrupt (a question it asked is declined). */
@@ -791,8 +802,8 @@ export class Office {
         .children(parts.flatMap((x, i) => (i ? [div().text_color(A(c.fg3, 0.6)).child("·"), x] : [x]))));
     const add = this.pill(c, h_flex().absolute().top(14).right(16))
       .child(narrow
-        ? iconButton(c, "office-new-project", "folder-plus", () => run("space.new"), { label: "New project: open a folder, it gets its own team", size: 30, iconSize: 14 })
-        : button(c, "office-new-project", "ghost", [ic("folder-plus", 14), "New project"], () => run("space.new")).tooltip("Open a folder as a new project: it gets its own team of desks"));
+        ? iconButton(c, "office-new-project", "folder-plus", (_e, cx) => newProject(cx), { label: "New project: its own team of desks, its terminal starting in your home folder", size: 30, iconSize: 14 })
+        : button(c, "office-new-project", "ghost", [ic("folder-plus", 14), "New project"], (_e, cx) => newProject(cx)).tooltip("A new project: its own team of desks, its terminal starting in your home folder (not in the project you're in)"));
     return [title, add];
   }
 
@@ -895,7 +906,7 @@ export class Office {
       .children(room.els)
       .children(teams.map((t, i) => t.el.absolute().left(spots[i].x).top(spots[i].y)))
       .when(sp.length === 0, (e) => e.child(div().absolute().left(MARGIN).top(WALL_H + 24)
-        .child(this.pill(c, h_flex().px(14).text_size(13).text_color(c.fg2).child("No projects yet. Open a folder with New project.")))));
+        .child(this.pill(c, h_flex().px(14).text_size(13).text_color(c.fg2).child("No projects yet. Start one with New project.")))));
     return div().id("office").relative().size_full().min_h(0).overflow_hidden().bg(FLOOR_BG).rounded(16)
       .when(Boolean(this.focus), (e) => e.track_focus(this.focus))
       .on_key_down((e, cx) => this.key(e, cx))

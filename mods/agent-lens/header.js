@@ -4,7 +4,8 @@ import { h_flex, ScrollHandle } from "gpui-base";
 import { spaces, panes, run, openOverlay, theme, window, shared, layout, settings } from "herdr";
 import { C, A, F, ic, kbd, dot, iconButton, agentGlyph } from "./kit.js";
 import { boundKey } from "./chrome.js";
-import { showPanel, hidePanel, panelOpen } from "./ctx.js";
+import { showPanel, hidePanel, panelOpen, officeShown } from "./ctx.js";
+import { openTab } from "./office.js";
 
 function find(node, id) {
   if (node?.id === id) return node;
@@ -120,6 +121,8 @@ export class Header {
         .on_mouse_up("left", () => {
           const from = this.pressed; this.pressed = null;
           if (from !== null && from !== i) run("tab.move", { id: shown[from].id, index: space.tabs.findIndex(x => x.id === tab.id) + 1 });
+          // In the office the workbench is hidden: the tab opens in the agent window instead.
+          else if (officeShown()) openTab(tab.id);
           else run("tab.select", { id: tab.id });
         })
         .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: { id: tab.id, space: space.id } } }); })

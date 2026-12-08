@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop, iconButton } from "./kit.js";
-import { TABS, mode, setMode, closeChanges, activeContext, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen, officeShown } from "./ctx.js";
+import { TABS, mode, setMode, closeChanges, activeContext, paneAgent, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen, officeShown } from "./ctx.js";
 import { syncSummary } from "./gitsync.js";
 import { shared } from "herdr";
 
@@ -11,19 +11,20 @@ export function modebar(view) {
   const c = C();
   const now = mode();
   const ctx = activeContext();
-  const a = ctx.agent;
+  // The agent in the shown terminal: none for a shell (even beside an agent in its tab).
+  const a = paneAgent(ctx);
   const tab = ctx.tab;
   const st = statusOf(c, a?.status);
   const since = tab?.working_since ?? null;
   const hasChanges = Boolean(view.changeCount);
 
-  // Underline tabs, as in the design's Changes · Editor · Preview row: Terminal, Understand and
-  // Activity always; Changes only while it's open (from a changed file in the Git panel), with
-  // its own ✕ back to where it came from.
-  const tabs = TABS.map((m) => ({
+  // Underline tabs, as in the design's Changes · Editor · Preview row: Terminal, and with an
+  // agent in it Understand and Activity (a shell has only Terminal); Changes only while it's open
+  // (from a changed file in the Git panel), with its own ✕ back to where it came from.
+  const tabs = TABS.filter((m) => a || m.id === "build").map((m) => ({
     id: m.id,
     label: m.label,
-    tooltip: m.id === "build" ? "Terminal: the agent's live session" : m.id === "understand" ? "Understand: this agent's changes, file by file" : "Activity: what the agent did",
+    tooltip: m.id === "build" ? (a ? "Terminal: the agent's live session" : "Terminal: this tab's shell") : m.id === "understand" ? "Understand: this agent's changes, file by file" : "Activity: what the agent did",
     // Changes nobody has explained yet: a small accent dot on Understand.
     extra: m.id === "understand" && hasChanges && !(m.id === now) ? div().size(6).rounded_full().bg(c.pink) : null,
   }));
