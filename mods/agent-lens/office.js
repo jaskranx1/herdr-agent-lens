@@ -16,6 +16,11 @@
 // moves smoothly for under a second (gpui .loop/.transition: a hop, a shake, an arrival). The
 // wall clock shows the real time (drawn again on each new minute, also in Lite mode).
 //
+// Night light (still, also in Lite mode: it is the look, not motion): a plum shade over the
+// whole floor, then see-through light on it under the furniture: pools under the pendant lamps
+// and moonlight from the windows (floor-light-<v>, under each wall tile), a lamp's halo and spill
+// at each lit desk (desk-light), the floor lamps', the lava lamp's and the kitchen's light.
+//
 // Roles: "office" (the view); overlays opened from it: { officeMenu }, { officeNew },
 // { officeRename } (props).
 
@@ -50,9 +55,15 @@ const WALL_W = 240 * PX;
 const FLOOR_W = 240 * PX;    // one floor tile (office/floor.png), repeated under everything
 const FLOOR_H = 192 * PX;
 const FLOOR_BG = "#5c321d";  // the planks' color, under the tiles while they load
+// The night (extras/office-art/light.js NIGHT): a plum shade over the floor, then the light.
+const NIGHT = { color: "#160b1e", alpha: 0.36 };
+const FLOOR_LIGHT_H = 48 * PX;  // office/floor-light-<v>.png: under each wall tile, at its foot
 const BAR_ROOM = 76;         // below the last team: the floating bar's room
 // On the monitor's back (extras/office-art/workstation.js PLATE): where the agent's logo goes.
 const PLATE = { left: 28 * PX, top: 32 * PX, w: 8 * PX, h: 6 * PX };
+// Under a desk whose lamp is on (office/desk-light.png, 100 x 70 art pixels): from 18 art pixels
+// left of the workstation, which sits in the middle of its cell.
+const DESK_LIGHT = { left: (CELL_W - SPRITE_W) / 2 - 18 * PX, top: CELL_TOP, w: 100 * PX, h: 70 * PX };
 // Props for a team's free cells: [sprite, art width, art height]. At most 58 art pixels tall: a
 // taller one would reach the team's sign.
 const PROPS = [["shelf-wide", 68, 58], ["plant-mid", 34, 56], ["rack", 26, 58], ["coatrack", 18, 58], ["snake", 22, 44]];
@@ -68,6 +79,13 @@ const CORNERS = [
   [["shelf-tall-0", 42, 84], ["lamp-tall", 22, 78], ["easel", 34, 60], ["cat", 50, 30], ["shelf-tall-1", 42, 84]],
   [["copier", 50, 72], ["files", 38, 62], ["plant-tall", 38, 78], ["lava", 28, 66]],
 ];
+// Light some pieces throw on the floor under them (light.js): [sprite, art w, h, x, y from the
+// piece's top left, in art pixels].
+const LIGHTS = {
+  "lamp-tall": ["lamp-light", 70, 86, -24, -4],
+  lava: ["lava-light", 60, 74, -16, -4],
+  counter: ["counter-light", 120, 30, -8, 70],
+};
 const SET_GAP = 12;          // between a set's pieces
 const SET_SPACE = 40;        // between sets (more when a row of its own has room)
 // The office's own accent: lavender, for its rings and hovers (the art is purple at night).
@@ -75,6 +93,8 @@ const LAV = "#b49cff";
 // Name cards, signs and the office's own bar: dark, rounded, a hairline (the look of its labels).
 const CARD = "#0c0b09";
 const sprite = (name) => `${ROOT}/office/${name}.png`;
+// A lit desk's lamp light on the floor (first in its cell: under the chair, desk and card).
+const deskLight = () => image(sprite("desk-light")).absolute().left(DESK_LIGHT.left).top(DESK_LIGHT.top).w(DESK_LIGHT.w).h(DESK_LIGHT.h);
 
 // Which wall goes where along the top (extras/office-art wallAt): a print, the clock (second from
 // the left: one clock), the glass door, a pegboard, then print, poster, pegboard again.
@@ -467,6 +487,7 @@ export class Office {
       .tooltip(tip)
       .on_click((_e, cx) => { this.sel = key; this.open(a, cx); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.sel = key; agentMenu(a); cx.notify(); })
+      .child(deskLight())
       .child(box)
       .child(label);
   }
@@ -484,6 +505,7 @@ export class Office {
       .tooltip(`${t.name} · a terminal in ${zoneName(zone)}\nClick to open · right-click for more`)
       .on_click((_e, cx) => { this.sel = key; openTerminal(t); cx.notify(); })
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); this.sel = key; tabMenu(t, zone); cx.notify(); })
+      .child(deskLight())
       .child(div().relative().w(SPRITE_W).h(SPRITE_H).flex_none()
         .child(image(sprite(`chair-${o.chair}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
         .child(image(sprite(`desk-${o.desk}`)).absolute().left(0).top(0).w(SPRITE_W).h(SPRITE_H))
@@ -647,7 +669,7 @@ export class Office {
       }
       return { out, used };
     };
-    const els = [];
+    const els = [], under = [];
     // `spread`: the room left over goes between sets (up to 140 px each); the row is centred.
     const put = ({ out, used }, x0, room, base, spread) => {
       const breaks = out.filter((it, i) => i && it.si !== out[i - 1].si).length;
@@ -656,7 +678,9 @@ export class Office {
       let shift = 0;
       out.forEach((it, i) => {
         if (i && it.si !== out[i - 1].si) shift += extra;
-        els.push(this.propArt(it.name, it.w, it.h).absolute().left(left + it.x + shift).top(base - it.h * PX));
+        const x = left + it.x + shift, y = base - it.h * PX, l = LIGHTS[it.name];
+        if (l) under.push(image(sprite(l[0])).absolute().left(x + l[3] * PX).top(y + l[4] * PX).w(l[1] * PX).h(l[2] * PX));
+        els.push(this.propArt(it.name, it.w, it.h).absolute().left(x).top(y));
       });
     };
     for (const r of rows) {
@@ -670,11 +694,11 @@ export class Office {
       if (!f.out.length) break;
       own.push(f);
     }
-    if (!own.length) return { els, bottom: 0 };
+    if (!own.length) return { els: [...under, ...els], bottom: 0 };
     const left = winH - BAR_ROOM - fromY - own.length * rowH;
     const gapY = Math.max(TEAM_GAP_Y, Math.min(120, Math.floor(left / (own.length + 1))));
     own.forEach((f, k) => put(f, MARGIN, inner, baseOf(fromY + gapY + k * (rowH + gapY)), true));
-    return { els, bottom: fromY + own.length * (rowH + gapY) };
+    return { els: [...under, ...els], bottom: fromY + own.length * (rowH + gapY) };
   }
 
   // The agent window opens on the agent; the keyboard stays in the office (Esc closes the window, Enter
@@ -805,7 +829,8 @@ export class Office {
   }
 
   /** The floor and the back wall, under everything: tiles across `w` x `h`; the clock's hands
-   *  at the time now; the city's windows going dark and lit again (never in Lite mode). */
+   *  at the time now; the city's windows going dark and lit again (never in Lite mode); the
+   *  night's shade over the floor and the light at the wall's foot. */
   room(w, h) {
     const tiles = [], motion = !lite();
     const tile = (name, x) => image(sprite(name)).absolute().left(x).top(0).w(WALL_W).h(WALL_H);
@@ -821,6 +846,9 @@ export class Office {
     for (let y = WALL_H; y < h; y += FLOOR_H) {
       for (let x = 0; x < w; x += FLOOR_W) tiles.push(image(sprite("floor")).absolute().left(x).top(y).w(FLOOR_W).h(FLOOR_H));
     }
+    const floorH = Math.max(1, Math.ceil((h - WALL_H) / FLOOR_H)) * FLOOR_H; // as far as the tiles go
+    tiles.push(div().absolute().left(0).top(WALL_H).w(w).h(floorH).bg(A(NIGHT.color, NIGHT.alpha)));
+    for (let x = 0, i = 0; x < w; x += WALL_W, i++) tiles.push(image(sprite(`floor-light-${wallAt(i)}`)).absolute().left(x).top(WALL_H).w(WALL_W).h(FLOOR_LIGHT_H));
     return tiles;
   }
 

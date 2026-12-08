@@ -107,7 +107,11 @@ herdr-app do layout.switch --name agent-lens
   windows on a violet city, hanging lamps, a glass door; a team of desks per project (its sign
   shows the name, machine, branch, how many agents and the most urgent state), and around them
   planning boards, a kitchen, a lounge with a purple sofa, a meeting table with a screen, a
-  library with a cat asleep and a copy corner (the floor scrolls when they need the room). The
+  library with a cat asleep and a copy corner (the floor scrolls when they need the room). It is
+  lit like a room at night: warm pools under the hanging lamps and around lit desks, moonlight
+  from the windows across the planks, floor lamps and a lava lamp glowing, the floor darker in
+  between (still light, also in Lite mode). The art is drawn on a fine grid, two pixels per art
+  pixel each way, so small things keep real detail. The
   wall clock shows the real time; a light by the title blinks when an agent needs you. Developers keep their name and desk across restarts (rename with F2 or the desk
   menu). The office lives a little: a "…" that types while an agent works, a zzz over a sleeper,
   a bob when one needs you, steam over hot drinks, the server rack's lights, city windows going
