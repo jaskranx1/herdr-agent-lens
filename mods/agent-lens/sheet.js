@@ -117,7 +117,7 @@ export class SheetHead {
 }
 
 /** The dim behind the agent window (ctx.js openScrim): a frameless window as big as Herdr's,
- *  15% black, under the agent window. A press on it closes the agent window (stopped, so Herdr
+ *  40% black, under the agent window (no blur: Herdr can't blur what's under an overlay). A press on it closes the agent window (stopped, so Herdr
  *  doesn't drag the dim); it closes itself once no agent window is open. */
 export class Scrim {
   init(p, cx) {
@@ -144,7 +144,7 @@ export class Scrim {
       else if (this.seen) cx.timer.after(0, () => this.go());
     }
     const press = (_e, cx) => { cx.stop_propagation(); if (popupOpen()) closeSheet(); else this.go(); };
-    return div().id("lens-scrim").size_full().bg(A("#000000", 0.15))
+    return div().id("lens-scrim").size_full().bg(A("#000000", 0.4))
       .on_mouse_down("left", press)
       .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
   }

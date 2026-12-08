@@ -376,7 +376,8 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - **The dim behind it** (`openScrim`, sheet.js `Scrim`): Herdr dims only behind dialogs, and a
   dialog would take Esc from the agent's terminal and can't be dragged, so the dim is a window of
   its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: scrimTop()}, frame: "none"}`, role
-  `scrim`, 15% black. It starts below the top bar (`scrimTop`: the layout's padding and the `tabs`
+  `scrim`, 40% black (Herdr has no backdrop blur: `window_blur` blurs only the desktop behind the
+  app's own window). It starts below the top bar (`scrimTop`: the layout's padding and the `tabs`
   block, at the zoom; checked: a window there runs off the bottom, clipped), so the bar's tabs
   still take clicks: in the office a tab click opens that tab in the agent window
   (header.js -> office.js `openTab`: its agent, else its terminal), where a plain `tab.select`
@@ -444,10 +445,18 @@ that machine). Composer: `settingRule`, `canSend`.
   other agents get the paths. Remote agents: files go beside them with `hc put`.
 - AI explanations run `claude -p` through `sh -c 'exec claude "$@" </dev/null'`: with stdin
   left open it waits for input until killed. Code panels draw 200 lines a page ("Show more").
-- **Drafts survive reloads:** Herdr restarts every view of the mod when one of its files is
-  saved (the chat blinks). The composer keeps its text and attachments in
-  `localStorage("lens.draft")` (written from the change handler without touching the input,
-  and when files are added or removed) and puts them back in `init`. Code that sets the text
+- **Drafts survive reloads and closing the window:** Herdr restarts every view of the mod when
+  one of its files is saved (the chat blinks), and every agent window's views are new ones. A
+  view's `localStorage` is its own (a store file per view: a new one for every window), so a
+  draft kept there was gone when the window opened again. `drafts.js` keeps every agent's text
+  and attachments in `shared("lens.drafts")` `{drafts, attach, at}` (persisted, every view
+  reads it) and in module scope between writes: `putDraft` from the change handler (without
+  touching the input) and when files are added or removed; the write to shared waits for 0.6 s
+  without typing (a timer in `init`: a `setShared` redraws every mod) or the view closing
+  (`close`). `init` reads them back (an old `localStorage("lens.draft")` only when none are
+  kept). Switching agents saves nothing for the one before (every change was kept as typed; a
+  box that's behind, in another view, would wipe it); a box shown takes a newer draft another
+  view kept (`seenAt`), unless it's being typed in. Code that sets the text
   itself (`set_value`: clearing after Send, a pasted path, a picked command) saves the draft
   too, since `set_value` doesn't fire `change`; otherwise a sent message came back on the next
   reload. A quick-action fill
