@@ -26,7 +26,6 @@ export class SheetHead {
   init(p, _cx) {
     this.popup = p?.popup ?? null;     // the window's generation (ctx.js openPopup)
     this.overlay = p?.overlay ?? null; // its overlay id
-    this.bar = p?.bar ?? true;         // the window shows the mode bar under the head (ctx.js popBar)
     if (this.popup) notePopup(this.popup, this.overlay);
   }
 
@@ -60,11 +59,9 @@ export class SheetHead {
     const a = paneAgent(ctx); // the shown terminal's agent: none for a shell
     const close = iconButton(c, "sheet-close", "x", () => this.closeWindow(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 });
     // Presses on the head's empty parts drag the window (its buttons stop theirs). In the window
-    // it has no fill (the window's own rounded one shows: ctx.js popLayout) and a line under it
-    // only above the mode bar (the body sits 8px in, with its own edge).
+    // it has no fill: the window's own rounded one shows, one color with the body (ctx.js popLayout).
     const shell = (kids) => h_flex().id("sheet-head").size_full().pl(16).pr(12).gap(12).items_center()
-      .when(!this.popup, (e) => e.bg(c.side))
-      .when(!this.popup || this.bar, (e) => e.border_b(1).border_color(c.lineSoft)).children(kids);
+      .when(!this.popup, (e) => e.bg(c.side)).border_b(1).border_color(c.lineSoft).children(kids);
     if (!a) {
       return shell([
         div().size(40).flex_none().rounded(10).bg(c.w(0.04)).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)),

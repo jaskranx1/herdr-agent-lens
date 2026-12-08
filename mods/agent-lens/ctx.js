@@ -295,19 +295,20 @@ function popBar(m, a = null, terminal = null) {
 }
 
 /** The window's frame, drawn here (`frame: "none"`): Herdr's frame has a fixed radius. Herdr
- *  doesn't clip blocks to a rounded node, so the head and the mode bar draw no corners of their
- *  own (the root's fill shows, rounded) and the body sits 8px in on every side: its square
- *  corners stay inside the 20px curve and clear of the 1px border (a 6px margin put the corner
- *  on the border's curve). Colors by theme name, so they follow the theme. */
-const POP_FRAME = { radius: 20, background: "chrome", border: { width: 1, color: "border" }, shadow: "lg" };
+ *  doesn't clip blocks to a rounded node, so the head and the mode bar draw no fill of their own
+ *  (the root's shows, rounded) and the body sits 8px in on every side: its square corners stay
+ *  inside the 20px curve and clear of the 1px border (a 6px margin put the corner on the
+ *  border's curve). The whole window takes the body's own color (the terminal and the rich
+ *  view: `background`; Understand, Activity, Changes, the Editor: `canvas`), so that margin
+ *  doesn't show: no box, the body reads edge to edge. Theme names, so it follows the theme. */
+const POP_FRAME = { radius: 20, border: { width: 1, color: "border" }, shadow: "lg" };
 
 function popLayout(body, gen, bar = true) {
-  return { type: "column", ...POP_FRAME, children: [
-    { id: "pop-head", type: "block", size: { px: 64 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen, bar } } },
+  const fill = body.content?.terminal || body.content?.props?.role === "live" ? "background" : "canvas";
+  return { type: "column", ...POP_FRAME, background: fill, children: [
+    { id: "pop-head", type: "block", size: { px: 64 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
     ...(bar ? [{ id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } }] : []),
-    { id: "pop-frame", type: "column", size: { weight: 1 }, padding: 8, children: [
-      { ...body, size: { weight: 1 }, border: { width: 1, color: "border" } },
-    ] },
+    { id: "pop-frame", type: "column", size: { weight: 1 }, padding: 8, children: [{ ...body, size: { weight: 1 } }] },
   ] };
 }
 

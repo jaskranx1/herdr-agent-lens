@@ -85,9 +85,9 @@ export function modebar(view) {
 
   // The top of the rounded workbench panel: its own corners follow the panel's (16 less the border).
   // In the office the agent window's head sits above it (the window's title bar, with the ✕). In
-  // the window the body sits 8px below it (ctx.js popLayout), so no line under it there.
+  // the window it has no fill: the window is one color, the body's (ctx.js popLayout).
   return h_flex().size_full().relative().pl(view.popup ? 16 : 20).pr(view.popup ? 16 : 20).gap(16).items_center()
-    .bg(c.side).when(!office, (e) => e.rounded_t(15)).when(!view.popup, (e) => e.border_b(1).border_color(c.lineSoft))
+    .when(!view.popup, (e) => e.bg(c.side)).when(!office, (e) => e.rounded_t(15)).border_b(1).border_color(c.lineSoft)
     .child(switcher)
     .child(status);
 }
