@@ -13,6 +13,7 @@ import { MARK } from "./projects.js";
 import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent, renameAgent, closeAgent } from "./office.js";
 import { canStop, canRestart } from "./visibility.js";
 import { isClaude } from "./agentlog.js";
+import { branchChip } from "./modebar.js";
 
 /** An action button that can be off: dimmed, its tooltip saying why. */
 function action(c, id, icon, label, why, off, onClick) {
@@ -64,6 +65,8 @@ export class SheetHead {
         div().size(40).flex_none().rounded(10).bg(c.w(0.04)).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)),
         div().flex_1().min_w(0).truncate().text_size(13).text_color(c.fg3)
           .child(ctx.pane?.program?.name ? `${ctx.pane.program.name} · no agent in this tab` : "No agent in this tab"),
+        // No mode bar over a plain terminal (ctx.js popBar): its branch shows here instead.
+        ...(ctx.branch ? [branchChip(c, ctx.branch)] : []),
         close,
       ]);
     }

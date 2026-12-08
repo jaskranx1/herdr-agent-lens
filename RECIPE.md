@@ -363,7 +363,9 @@ logs), `agents.js` (per-agent settings and the screen reader),
   the rich view and the head follow the focused pane. What counts as "the agent" there is
   `paneAgent()`: the agent in the tab's focused terminal pane, never the tab's other agent. A
   shell or dev server (no agent) gets only Terminal, its real terminal: no rich view, and the
-  mode bar drops Understand and Activity; `syncBuild` and `popBody` turn either into Terminal
+  mode bar drops Understand and Activity (in the agent window it goes altogether, `popBar`: the
+  terminal takes its 48px and the head shows the branch chip, `modebar.js branchChip`; it comes
+  back with the Editor or Changes, whose tabs are the way back; `POP.key` includes it); `syncBuild` and `popBody` turn either into Terminal
   when no agent is shown, and `openTerminal` opens on Terminal.
 - **Closing:** the head's ✕ closes by the window's own id (`closeSheet(props().overlay)`); Esc in
   the office and the classic view close it too. When Herdr closes it (its terminal ended, a

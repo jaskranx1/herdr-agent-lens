@@ -285,10 +285,19 @@ function popBody(m, a = null, rich = false, terminal = null) {
   return { id: `pop-${m}`, type: "block", background: "canvas", content: { mod: "agent-lens", props: { role: m, popup: true } } };
 }
 
-function popLayout(body, gen) {
+/** Whether the window shows the mode bar: not for a terminal with no agent in it (a shell): its
+ *  only tab would be Terminal, so the terminal takes the room (the head names it and its branch).
+ *  The Editor and Changes keep it (their tabs are the way back). `terminal`: openTerminal's. */
+function popBar(m, a = null, terminal = null) {
+  if (m === "review" || m === "editor" || shared("lens.editor")?.count) return true;
+  if (terminal) return false;
+  return Boolean(a ?? paneAgent());
+}
+
+function popLayout(body, gen, bar = true) {
   return { type: "column", children: [
     { id: "pop-head", type: "block", size: { px: 60 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
-    { id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } },
+    ...(bar ? [{ id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } }] : []),
     { ...body, size: { weight: 1 } },
   ] };
 }
@@ -296,11 +305,12 @@ function popLayout(body, gen) {
 /** Opens the agent window on view `m` (or shows `m` in it). */
 export function openPopup(m = mode(), a = null, { rich = false, terminal = null } = {}) {
   const body = popBody(m, a, rich, terminal);
-  const key = JSON.stringify(body.content);
+  const bar = popBar(m, a, terminal);
+  const key = JSON.stringify([body.content, bar]);
   if (POP && POP.key === key && popupOpen()) return;
   const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
   if (!(POP && popupOpen())) openScrim(); // a new window (not another view in the open one)
-  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen) });
+  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen, bar) });
   POP = { gen, key, id };
   setShared("lens.popup", { gen });
 }
@@ -368,7 +378,7 @@ export function forgetStalePopup() {
  *  terminal, and as the agent in focus changes under a terminal. Called with syncBuild. */
 export function syncPopup() {
   if (!POP || !popupOpen() || !officeShown()) return;
-  const key = JSON.stringify(popBody(mode()).content);
+  const key = JSON.stringify([popBody(mode()).content, popBar(mode())]);
   if (POP.key === null) { POP.key = key; return; } // known again after a reload: keep it as it is
   if (key !== POP.key) openPopup(mode());
 }

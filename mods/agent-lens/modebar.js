@@ -91,8 +91,9 @@ export function modebar(view) {
     .child(status);
 }
 
-/** The branch and whether it's pushed (↑ to push, ↓ to pull, ✓ pushed). Opens the Git panel. */
-function branchChip(c, branch) {
+/** The branch and whether it's pushed (↑ to push, ↓ to pull, ✓ pushed). Opens the Git panel.
+ *  Also in the agent window's head when it shows a plain terminal (no mode bar then). */
+export function branchChip(c, branch) {
   const s = syncSummary();
   const mine = s && s.branch === branch ? s : null;
   const tip = !mine ? "Open the Git panel" : !mine.remotes ? "No remote: not connected to GitHub"
