@@ -41,10 +41,10 @@ import { canStop, canRestart, canStartAgent, sheetOpen, officeKeys } from "./vis
 const PX = 2;                // logical pixels per art pixel (sizes below are multiples: pixels line up)
 const SPRITE_W = 64 * PX;    // a workstation: chair, developer and desk share this box
 const SPRITE_H = 56 * PX;
-const CELL_W = 148;
+const CELL_W = 168;          // room for a one-line name card: logo, name, status
 const CELL_TOP = 4;          // where the workstation starts in its cell; its name card sits below it
-const CARD_H = 40;
-const CARD_W = 140;          // every desk's name card the same width: a name plate
+const CARD_H = 32;           // one line: logo, name, then the status at the right
+const CARD_W = CELL_W - 4;   // every desk's name card the same width: a name plate
 const CELL_H = CELL_TOP + SPRITE_H + 4 + CARD_H + 6;
 const GAP = 10;              // between desks
 const MARGIN = 28;           // the office's sides
@@ -316,6 +316,10 @@ export function deskItems(a) {
   ];
 }
 
+/** The two longest statuses, shorter on a desk's one-line card (the tooltip and the agent
+ *  window's head keep the full words). */
+const CARD_WORDS = { "Working long": "Long run", "Command failed": "Failed" };
+
 /** A count: its figure in the mono face (fixed-width digits: gpui has no tabular figures), then
  *  its words. */
 function count(n, words) {
@@ -428,8 +432,24 @@ export class Office {
 
   /** A name card under a desk: the look of every label in the office. `ring`: its border. */
   card(c, ring, kids) {
-    return h_flex().mt(4).w(CARD_W).min_w(0).h(CARD_H).pl(8).pr(12).gap(8).flex_none().items_center().rounded(10)
+    return h_flex().mt(4).w(CARD_W).min_w(0).h(CARD_H).pl(8).pr(10).gap(8).flex_none().items_center().rounded(10)
       .bg(A(CARD, 0.86)).border(1).border_color(ring).children(kids);
+  }
+
+  /** A card's one line: the name (it keeps its room up to 72px), then `right` pushed to the
+   *  card's right edge (the status: a dot and quiet words, which give way first). */
+  cardLine(c, name, right, nameColor = c.fg) {
+    return [
+      div().flex_none().max_w(72).truncate().text_size(13).font_weight(500).text_color(nameColor).child(name),
+      right.ml_auto(),
+    ];
+  }
+
+  /** A status at a card's right: its dot, then the words in quiet grey. */
+  cardStatus(c, color, words) {
+    return h_flex().min_w(0).flex_shrink(1).gap(6).items_center()
+      .child(dot(color))
+      .child(div().min_w(0).truncate().text_size(12).text_color(c.fg2).child(words));
   }
 
   /** Steam over a hot drink at art pixel (x, y): two mirrored wisps, one after the other. */
@@ -479,17 +499,14 @@ export class Office {
       .when(motion && Boolean(STEAM_AT[o.desk]), (e) => e.children(this.steam(STEAM_AT[o.desk])))
       .when(Boolean(f.bubble), (e) => e.children(this.bubble(f.bubble, motion)));
     const tip = `${p.name} · ${a.program?.name ?? "Agent"} in ${zoneName(zone)}\n${f.label}: ${f.detail}\nClick to open · right-click for more`;
-    // The card, a name plate (every desk's the same width): the agent's logo, the name, and how
-    // they're doing (the dot in its tone, the words quiet). The project is on the team's sign
-    // above (and in the tooltip). Its border marks the agent the window shows and the keyboard's desk.
+    // The card, a name plate (every desk's the same width), one line: the agent's logo, the name,
+    // then how they're doing at the right (the dot in its tone, the words quiet). The project is
+    // on the team's sign above (and in the tooltip). Its border marks the agent the window shows
+    // and the keyboard's desk.
     const ring = isOpen ? A(LAV, 0.9) : selected ? A(LAV, 0.55) : c.w(0.08);
     const label = this.card(c, ring, [
       agentGlyph(c, a.program, 15),
-      v_flex().flex_1().min_w(0).gap(2)
-        .child(div().min_w(0).truncate().text_size(13).font_weight(500).text_color(c.fg).child(p.name))
-        .child(h_flex().min_w(0).gap(6).items_center()
-          .child(dot(tone))
-          .child(div().min_w(0).truncate().text_size(12).text_color(c.fg2).child(f.label))),
+      ...this.cardLine(c, p.name, this.cardStatus(c, tone, CARD_WORDS[f.label] ?? f.label)),
     ]);
     return v_flex().id(`desk-${a.address}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
       .hover((s) => s.bg(A(LAV, 0.07))).active((s) => s.bg(A(LAV, 0.12)))
@@ -522,11 +539,7 @@ export class Office {
         .child(div().absolute().left(PLATE.left).top(PLATE.top).w(PLATE.w).h(PLATE.h).flex().items_center().justify_center().child(ic("square-terminal", 12, c.fg2))))
       .child(this.card(c, ring, [
         div().size(15).flex_none().flex().items_center().justify_center().child(ic("square-terminal", 15, c.fg2)),
-        v_flex().flex_1().min_w(0).gap(2)
-          .child(div().min_w(0).truncate().text_size(13).font_weight(500).text_color(c.fg).child(t.name))
-          .child(h_flex().min_w(0).gap(6).items_center()
-            .child(dot(A(c.fg3, 0.6)))
-            .child(div().truncate().text_size(12).text_color(c.fg3).child("Terminal"))),
+        ...this.cardLine(c, t.name, this.cardStatus(c, A(c.fg3, 0.6), "Terminal")),
       ]));
   }
 
@@ -548,9 +561,8 @@ export class Office {
           .child(ic("plus", 14)))))
       .child(this.card(c, selected ? A(LAV, 0.55) : c.w(0.08), [
         div().size(15).flex_none().rounded_full().border(1).border_color(c.w(0.18)),
-        v_flex().flex_1().min_w(0).gap(2)
-          .child(div().truncate().text_size(13).font_weight(500).text_color(c.fg2).child("Free desk"))
-          .child(div().truncate().text_size(12).text_color(c.fg3).child(can.disabled ? "Machine away" : "Start an agent")),
+        // One line like the others: "Start an agent" is the tooltip and the + over the monitor.
+        ...this.cardLine(c, "Free desk", div().flex_none().text_size(12).text_color(c.fg3).child(can.disabled ? "Away" : "Start"), c.fg2),
       ]));
   }
 

@@ -259,9 +259,12 @@ logs), `agents.js` (per-agent settings and the screen reader),
   square, name (selects the project), machine and branch shrinking first, a divider, the most
   urgent status dot with the agent count (narrow: just the number; none: "No agents", a lone "0"
   read as a glitch), and + for a new agent; right-click opens Herdr's own space menu. Then cells
-  of 148 x 166: the workstation (128 x 112) and a name card, a plate the same width on every
-  desk (`CARD_W` 140 x 40: logo, the name, the status dot in its tone with quiet words; the
-  project is on the sign above and in the tooltip).
+  of 168 x 158: the workstation (128 x 112) and a name card, a plate the same width on every
+  desk (`CARD_W` 164 x 32), one line: logo, the name (up to 72px), then at the right the status
+  dot in its tone with quiet words (`CARD_WORDS`: "Working long" is "Long run" and "Command
+  failed" is "Failed" there; the tooltip and the window's head keep the full words). The
+  project is on the sign above and in the tooltip. A terminal's card: its name, "● Terminal";
+  a free desk's: "Free desk", "Start" (or "Away"). The cells are 168 wide so one line fits.
   Up to 4 desks a row (`maxCols`): the agents' seats (a gap is a free desk), then one desk per
   terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
   empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
