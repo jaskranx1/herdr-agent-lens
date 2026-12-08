@@ -294,11 +294,20 @@ function popBar(m, a = null, terminal = null) {
   return Boolean(a ?? paneAgent());
 }
 
+/** The window's frame, drawn here (`frame: "none"`): Herdr's frame has a fixed radius. Herdr
+ *  doesn't clip blocks to a rounded node, so the head and the mode bar draw no corners of their
+ *  own (the root's fill shows, rounded) and the body sits 8px in on every side: its square
+ *  corners stay inside the 20px curve and clear of the 1px border (a 6px margin put the corner
+ *  on the border's curve). Colors by theme name, so they follow the theme. */
+const POP_FRAME = { radius: 20, background: "chrome", border: { width: 1, color: "border" }, shadow: "lg" };
+
 function popLayout(body, gen, bar = true) {
-  return { type: "column", children: [
-    { id: "pop-head", type: "block", size: { px: 60 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
+  return { type: "column", ...POP_FRAME, children: [
+    { id: "pop-head", type: "block", size: { px: 64 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen, bar } } },
     ...(bar ? [{ id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } }] : []),
-    { ...body, size: { weight: 1 } },
+    { id: "pop-frame", type: "column", size: { weight: 1 }, padding: 8, children: [
+      { ...body, size: { weight: 1 }, border: { width: 1, color: "border" } },
+    ] },
   ] };
 }
 
@@ -310,7 +319,7 @@ export function openPopup(m = mode(), a = null, { rich = false, terminal = null 
   if (POP && POP.key === key && popupOpen()) return;
   const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
   if (!(POP && popupOpen())) openScrim(); // a new window (not another view in the open one)
-  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen, bar) });
+  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, frame: "none", layout: popLayout(body, gen, bar) });
   POP = { gen, key, id };
   setShared("lens.popup", { gen });
 }

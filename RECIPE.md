@@ -348,8 +348,21 @@ logs), `agents.js` (per-agent settings and the screen reader),
 ## The agent window (`ctx.js` `openPopup`, `sheet.js`)
 
 - **What opens:** `openOverlay({kind: "window", key: "agent-lens.agent", width: 0.8, height:
-  0.9, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
-  48px) and the body. The body follows the mode: Terminal shows the rich view (role `live`) or
+  0.9, frame: "none", layout})`, a column of the head (role `sheethead`, 64px), the mode bar
+  (role `modebar`, 48px) and the body.
+- **Its frame is Lens's** (`POP_FRAME` in ctx.js): Herdr's window frame has a fixed radius, so
+  the layout's root draws it: 20px corners, `chrome` fill, 1px `border`, shadow `lg` (theme
+  names, so it follows the theme). Herdr doesn't clip blocks to a rounded node (checked
+  2026-12-08: square block fills poke out of the curve), so the head and the mode bar draw no
+  fill in the window (the root's shows, rounded) and the body sits in a column with 8px
+  padding and its own 1px border: its square corners stay inside the curve (6px put the corner
+  on the border's curve). The mode bar has no line under it there; the head has one only above
+  the mode bar.
+- **The head** (sheet.js): the portrait (48px; an agent's logo, centered, when there's no
+  person), the name (15px, 500), the status as a pill in its tone (12% fill), then the project
+  as a chip (24px, hairline, its color square) and the program and machine in quiet 12px text;
+  the desk actions and ✕ on the right. A shell: its icon, "zsh · no agent in this tab" and the
+  branch chip. The body follows the mode: Terminal shows the rich view (role `live`) or
   the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
   shell; `openTerminal` passes a terminal desk's address); Understand, Activity, Changes and the
   Editor show their role. Mods inside get
