@@ -36,7 +36,7 @@ export function modebar(view) {
       id: "editor",
       label: "Editor",
       tooltip: dirty.length ? `Editor: unsaved changes in ${dirty.join(", ")}` : `Editor: ${ed.count} file${ed.count === 1 ? "" : "s"} open`,
-      extra: dirty.length ? div().size(7).flex_none().rounded_full().bg(c.primary) : null,
+      extra: dirty.length ? div().size(7).flex_none().rounded_full().bg(now === "editor" ? c.primaryFg : c.primary) : null, // on the chosen (primary) segment: its foreground
     });
   }
   if (now === "review") {
@@ -48,7 +48,7 @@ export function modebar(view) {
         .hover((x) => x.bg(c.w(0.08))).tooltip(`Close Changes${officeShown() ? " (Esc)" : ""}`)
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => { cx.stop_propagation(); closeChanges(); })
-        .child(ic("x", 12, c.fg3)),
+        .child(ic("x", 12, c.primaryFg)), // Changes is the chosen mode whenever it shows: on the primary fill
     });
   }
   const switcher = segmented(c, "lens-modes", tabs, isBuild(now) ? "build" : now, (id) => { if (id !== "review") setMode(id); }, { fill: false, track: true });
@@ -85,9 +85,10 @@ export function modebar(view) {
 
   // The top of the rounded workbench panel: its own corners follow the panel's (16 less the border).
   // In the office the agent window's head sits above it (the window's title bar, with the ✕). In
-  // the window it has no fill: the window is one color, the body's (ctx.js popLayout).
+  // the window it has no fill and no line under it: the window is one color, the body's (ctx.js
+  // popLayout), and the switcher's track marks the row.
   return h_flex().size_full().relative().pl(view.popup ? 16 : 20).pr(view.popup ? 16 : 20).gap(16).items_center()
-    .when(!view.popup, (e) => e.bg(c.side)).when(!office, (e) => e.rounded_t(15)).border_b(1).border_color(c.lineSoft)
+    .when(!view.popup, (e) => e.bg(c.side).border_b(1).border_color(c.lineSoft)).when(!office, (e) => e.rounded_t(15))
     .child(switcher)
     .child(status);
 }

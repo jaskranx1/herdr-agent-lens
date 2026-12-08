@@ -13,7 +13,8 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   frame and cards `#14130f`, panels `#1a1814`, controls `#262420`, popover `#23221e`, selected row
   `#31302c`, borders `#2a2824` / `#34322e`; text `#f2efe8` / `#a8a49c` / `#8b8985`. Three accents, each
   with a job (`c.primary` / `c.secondary` / `c.tertiary` in `kit.js`): amber `#edb843` (primary;
-  `c.pink` is the same) only for tab underlines and the dots that need you (unexplained changes,
+  `c.pink` is the same) only for the chosen mode in the switchers (its dark
+  `accent_foreground`, `c.primaryFg`, on it) and the dots that need you (unexplained changes,
   an update ready); teal `#7fc4c9` (secondary) for selections and current items (current branch,
   your pull request, the highlighted command or pick, selected code lines, menu checks, the Git
   busy line); violet `#a99bd6` (tertiary) for AI and learning (the code question box, the learning
@@ -104,12 +105,14 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   blur what lies behind an element (Herdr's only blur, the layout's `window_blur`, shows the desktop
   through the whole window), so the page just showed through and read as broken. Popups open with
   `frame: "none"` so Herdr's frame doesn't cover them. Herdr's own menus keep Herdr's look.
-- **Tabs:** the mode bar (Terminal · Understand · Activity, Editor and Changes while open) is a
-  segmented switcher (`segmented(..., {track: true})` in `kit.js`): a round-ended track (4%
-  white, hairline, 3px inset) and the chosen mode lifted off it (10% white, `shadow_md`, a 1px
-  light line along its top edge, 14px ends: the track's 18 less its inset), 13px labels, no
-  icons. The panel head (Agent · Files · Git) keeps underline tabs (`underlineTabs`): 13.5px
-  labels, a 2px amber line under the chosen one.
+- **Tabs:** the mode bar (Terminal · Understand · Activity, Editor and Changes while open) and
+  the context panel's head (Agent · Files · Git) are the same segmented switcher
+  (`segmented(..., {track: true})` in `kit.js`): a round-ended track (4% white, hairline, 3px
+  inset) and the chosen one lifted off it in the primary color with its dark foreground
+  (`shadow_md`, a 1px light line along its top edge, 14px ends: the track's 18 less its inset),
+  13px labels, no icons. Marks on the chosen segment take its foreground (the Editor's unsaved
+  dot, Changes' ✕). In the agent window the mode bar has no line under it. (`underlineTabs` is
+  unused now.)
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.
 - **Radius:** keycaps 4, buttons and inputs 10, rows 12, cards and panels 16, chips full.

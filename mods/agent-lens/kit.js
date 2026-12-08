@@ -29,7 +29,7 @@ export function C() {
     working: t.working, done: t.done, selected: t.selected,
     // Three accents, each with a job: amber (primary) for the one thing that's active or needs
     // you, teal (secondary) for selections and current items, violet (tertiary) for AI.
-    primary: t.accent, secondary: t.ansi6, tertiary: t.ansi4,
+    primary: t.accent, primaryFg: t.accent_foreground ?? t.background, secondary: t.ansi6, tertiary: t.ansi4,
     solid: t.solid, solidFg: t.solid_foreground,
     // Figma's white/[x] overlays.
     w: (a) => A(settingsDark() ? "#ffffff" : "#000000", a),
@@ -122,9 +122,9 @@ export function iconButton(c, id, icon, onClick, { active = false, label, size =
 }
 
 /** Figma Segmented: a pill track with the selected option raised.
- *  `track`: the agent window's mode switcher look: a round-ended track (4% white, hairline) and
- *  the chosen option lifted off it (10% white, a shadow, a 1px light line along its top edge),
- *  round ends too (14 = the track's 18 less its 4px inset). Options may carry a
+ *  `track`: the mode switcher look (the agent window's and the context panel's): a round-ended
+ *  track (4% white, hairline) and the chosen option lifted off it in the primary color (its
+ *  dark foreground on it), a shadow and a 1px light line along its top edge, round ends too (14 = the track's 18 less its 4px inset). Options may carry a
  *  `tooltip` and an `extra` element after the label (a dot, a ✕). */
 export function segmented(c, id, options, value, onChange, { warm = null, fill = true, track = false } = {}) {
   return h_flex().id(id).gap(2).flex_none()
@@ -138,7 +138,7 @@ export function segmented(c, id, options, value, onChange, { warm = null, fill =
         .when(fill, (e) => e.flex_1())
         .font_weight(500).whitespace_nowrap().cursor_pointer()
         .when(on && !track, (e) => e.bg(c.raised).text_color(c.fg))
-        .when(on && track, (e) => e.bg(c.w(0.1)).text_color(c.fg).shadow_md().child(div().absolute().top(0).left(14).right(14).h(1).bg(c.w(0.12))))
+        .when(on && track, (e) => e.bg(c.primary).text_color(c.primaryFg).shadow_md().child(div().absolute().top(0).left(14).right(14).h(1).bg(A("#ffffff", 0.3))))
         .when(!on, (e) => e.text_color(c.fg3).hover((s) => s.bg(c.w(0.04)).text_color(c.fg2)).active((s) => s.bg(c.w(0.07))))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => onChange(o.id, cx))
