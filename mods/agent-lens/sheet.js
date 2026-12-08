@@ -88,16 +88,17 @@ export class SheetHead {
     const tone = TONES(c)[f.tone] ?? c.fg3;
     const name = p?.name ?? a.program?.name ?? "Agent";
 
-    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each), on a
-    // backdrop in the project's color (lavender for Home, which has none) so they stand off the
-    // dark head. How they're doing: a status dot on its bottom-right corner, ringed in the head's
-    // own color so it reads as cut out of the tile.
+    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each), in a
+    // round avatar on a backdrop in the project's color (lavender for Home, which has none) so they
+    // stand off the dark head; the picture itself is cut to the circle (a div's overflow_hidden
+    // clips square). How they're doing: a status dot on the circle's bottom-right edge, ringed in
+    // the head's own color so it reads as cut out of it.
     const back = color ? fill : PORTRAIT_BACK;
-    const tile = div().size(48).rounded(12).overflow_hidden().bg(A(back, 0.45))
+    const tile = div().size(48).rounded_full().bg(A(back, 0.45))
       .border(1).border_color(A(back, 0.6))
       .flex().justify_center().when(Boolean(p), (e) => e.items_end()).when(!p, (e) => e.items_center()) // a portrait stands on the edge; a logo sits centered
-      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none() : agentGlyph(c, a.program, 20));
-    const badge = div().id("sheet-portrait-status").absolute().right(-3).bottom(-3).size(16).rounded_full()
+      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none().rounded_full() : agentGlyph(c, a.program, 20));
+    const badge = div().id("sheet-portrait-status").absolute().right(-2).bottom(-2).size(16).rounded_full()
       .bg(tone).border(3).border_color(this.popup ? c.term : c.side);
     const face = div().id("sheet-portrait").relative().size(48).flex_none()
       .tooltip(`${name}: ${f.label}. ${f.detail}`)
