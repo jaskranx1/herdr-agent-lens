@@ -242,7 +242,13 @@ logs), `agents.js` (per-agent settings and the screen reader),
   each, `FP`: half an art pixel; pixel-perfect lines: hour 8, minute 12, a dark hub with a red
   pin) at `CLOCK` from the time now; a timer draws
   the office again 0.3 s after each new minute starts (also for the durations on labels and
-  faces), in Lite mode too. No room boxes, no borders.
+  faces), in Lite mode too. No room boxes, no borders. The night (`room()`, light.js): a plum shade
+  over the whole floor (`NIGHT`), then `office/floor-light-<v>.png` (240 x 48 art px, at the
+  wall's foot under each wall tile: the baseboard's shadow, the pendant lamp's pool, moonlight
+  from the windows); a lit desk (agent or terminal) puts `desk-light` first in its cell
+  (`DESK_LIGHT`: from 18 art px left of the workstation, under chair, desk and card); `LIGHTS`
+  puts `lamp-light`, `lava-light` and `counter-light` under their pieces, before every piece.
+  All still, in Lite mode too.
 - **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
   and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
   status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
@@ -331,6 +337,9 @@ logs), `agents.js` (per-agent settings and the screen reader),
   workstation is 64 x 56 art px; `DEV_AT` (people.js), `MONITOR` and `PLATE` (workstation.js)
   must match `PLATE` and the "+" position in office.js. Portraits for the window's head are
   24 x 24 crops (shown 48 x 48). `FLOOR_BG` in office.js is the floor tile's average color.
+  `light.js` draws the night's light (see-through floor layers: pools, moonlight, halos; flat
+  alpha steps, dither only where two meet) and `grade()`, which leans the furniture's darks plum
+  (people, wall, floor and lights keep their colors; `gradeOf` in index.js says how much).
   Everything is original and drawn in code: no game or asset-pack art.
 
 ## The agent window (`ctx.js` `openPopup`, `sheet.js`)

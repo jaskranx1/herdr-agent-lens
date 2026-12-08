@@ -37,6 +37,13 @@
 // things (eyes, lights, writing, grain) drawn on the fine grid. A fine pixel is written as a
 // 2 x 2 block and shown at 1 logical pixel (a unit at 2): sharp on a 2x screen (1:1) and on a 1x
 // one (exactly half). Layers, back to front: floor and wall, chair, developer, desk, bubble.
+//
+// Round 6, night light (light.js): the app shades the whole floor plum and lays see-through
+// light on it under the furniture: a warm pool under each pendant lamp and cool moonlight from
+// each window (floor-light-<v>, one per wall tile), a desk lamp's halo and spill (desk-light),
+// a floor lamp's halo, cone and pool (lamp-light), the lava lamp's violet (lava-light), the
+// kitchen's fridge light (counter-light). The furniture's darks lean plum (grade): more on a
+// free desk (its lamp off), less on a lit one; people and lights keep their colors.
 // Needs Node 18+.
 const fs = require("fs");
 const path = require("path");
@@ -47,6 +54,7 @@ const { makeFloor } = require("./floor.js");
 const { wall, wallLights } = require("./wall.js");
 const { rack, bubble, zzz } = require("./props.js");
 const { coatRack, snakePlant, bin, steam, rackLeds, screenLight } = require("./details.js");
+const LT = require("./light.js");
 const L = require("./lounge.js"), K = require("./kitchen.js"), M = require("./meeting.js"), B = require("./library.js"), C = require("./corner.js");
 
 const S = 4; // device pixels per art unit (the office shows one at 2 logical px): 2 per fine pixel
@@ -79,7 +87,21 @@ function build() {
   made["steam-0"] = steam(0); made["steam-1"] = steam(1);
   for (const n of [2, 3]) made[`think-dot-${n}`] = thinkDot(n);
   LOOKS.forEach((look, i) => { for (const face of ["thinking", "tired"]) made[`glow-${i}-${face}`] = screenLight(made[`dev-${i}-${face}`]); });
+  // Night (light.js): the furniture's darks lean plum, a layer the same as what it lies on.
+  for (const [name, b] of Object.entries(made)) { const k = gradeOf(name); if (k) made[name] = LT.grade(b, k); }
+  for (let v = 0; v < 5; v++) made[`floor-light-${v}`] = LT.floorLight(v);
+  Object.assign(made, { "desk-light": LT.deskPool(), "counter-light": LT.counterPool(), "lamp-light": LT.lampPool(), "lava-light": LT.lavaPool() });
   return { made, portraits };
+}
+
+// How far a sprite's darks lean plum at night (0: not at all): chairs a little, a lit desk less
+// than one with its lamp off, everything else standing on the floor more. People, the wall, the
+// floor, bubbles, steam and lights keep their colors.
+function gradeOf(name) {
+  if (/^(dev|portrait|glow|bubble|think|zzz|steam|wall|floor)/.test(name)) return 0;
+  if (name.startsWith("chair-")) return 0.18;
+  if (name.startsWith("desk-")) return name.endsWith("-off") ? 0.3 : 0.14;
+  return 0.24;
 }
 
 // A layer of only the pixels where `a` differs from `b` (a covers b wherever b shows): shown over
@@ -118,8 +140,12 @@ function preview(made, file) {
   for (const n of names) { const im = made[n], iw = im.w / (im.K || 1); if (x + iw > w - 8) { rows.push([]); x = 0; } rows.at(-1).push([n, x + 4]); x += iw + 8; }
   const h = 56 + rows.length * rowsH, F = 2, sheet = new Art(w * F, h * F);
   for (let y = 0; y < h * F; y++) for (let xx = 0; xx < w * F; xx++) sheet.px[y * w * F + xx] = fl.px[(y % fl.h) * fl.w + (xx % fl.w)];
-  for (let tx = 0, i = 0; tx < w; tx += 240, i++) sheet.paste(made[`wall-${wallAt(i)}`], tx * F, 0);
-  rows.forEach((r, k) => { for (const [n, px] of r) { const im = made[n]; sheet.paste(im, px * F, (56 + (k + 1) * rowsH - 6) * F - im.h); } });
+  sheet.R(0, 56 * F, w * F - 1, h * F - 1, LT.NIGHT.color, LT.NIGHT.alpha);
+  for (let tx = 0, i = 0; tx < w; tx += 240, i++) { sheet.paste(made[`wall-${wallAt(i)}`], tx * F, 0); sheet.paste(made[`floor-light-${wallAt(i)}`], tx * F, 56 * F); }
+  const LIGHTS = { "lamp-tall": ["lamp-light", -24, -4], lava: ["lava-light", -16, -4], counter: ["counter-light", -8, 70] };
+  const at = (k, im) => (56 + (k + 1) * rowsH - 6) * F - im.h;
+  rows.forEach((r, k) => { for (const [n, px] of r) if (LIGHTS[n]) { const [l, dx, dy] = LIGHTS[n]; sheet.paste(made[l], (px + dx) * F, at(k, made[n]) + dy * F); } });
+  rows.forEach((r, k) => { for (const [n, px] of r) { const im = made[n]; sheet.paste(im, px * F, at(k, im)); } });
   P.save(sheet, file);
   console.log(`preview: ${file}`);
 }
