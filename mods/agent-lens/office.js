@@ -44,6 +44,7 @@ const SPRITE_H = 56 * PX;
 const CELL_W = 148;
 const CELL_TOP = 4;          // where the workstation starts in its cell; its name card sits below it
 const CARD_H = 40;
+const CARD_W = 140;          // every desk's name card the same width: a name plate
 const CELL_H = CELL_TOP + SPRITE_H + 4 + CARD_H + 6;
 const GAP = 10;              // between desks
 const MARGIN = 28;           // the office's sides
@@ -427,7 +428,7 @@ export class Office {
 
   /** A name card under a desk: the look of every label in the office. `ring`: its border. */
   card(c, ring, kids) {
-    return h_flex().mt(4).max_w(CELL_W - 2).min_w(0).h(CARD_H).pl(8).pr(12).gap(8).flex_none().items_center().rounded(10)
+    return h_flex().mt(4).w(CARD_W).min_w(0).h(CARD_H).pl(8).pr(12).gap(8).flex_none().items_center().rounded(10)
       .bg(A(CARD, 0.86)).border(1).border_color(ring).children(kids);
   }
 
@@ -478,19 +479,17 @@ export class Office {
       .when(motion && Boolean(STEAM_AT[o.desk]), (e) => e.children(this.steam(STEAM_AT[o.desk])))
       .when(Boolean(f.bubble), (e) => e.children(this.bubble(f.bubble, motion)));
     const tip = `${p.name} · ${a.program?.name ?? "Agent"} in ${zoneName(zone)}\n${f.label}: ${f.detail}\nClick to open · right-click for more`;
-    // The card: the agent's logo, "Riya · project", and how they're doing. Its border marks the
-    // agent the window shows (teal) and the keyboard's desk.
+    // The card, a name plate (every desk's the same width): the agent's logo, the name, and how
+    // they're doing (the dot in its tone, the words quiet). The project is on the team's sign
+    // above (and in the tooltip). Its border marks the agent the window shows and the keyboard's desk.
     const ring = isOpen ? A(LAV, 0.9) : selected ? A(LAV, 0.55) : c.w(0.08);
     const label = this.card(c, ring, [
       agentGlyph(c, a.program, 15),
-      v_flex().min_w(0).gap(2)
-        .child(h_flex().min_w(0).gap(4).items_baseline()
-          .child(div().flex_none().max_w(74).truncate().text_size(13).font_weight(500).text_color(c.fg).child(p.name))
-          .child(div().flex_none().text_size(12).text_color(A(c.fg3, 0.6)).child("·"))
-          .child(div().min_w(0).truncate().text_size(12).text_color(c.fg3).child(zoneName(zone))))
+      v_flex().flex_1().min_w(0).gap(2)
+        .child(div().min_w(0).truncate().text_size(13).font_weight(500).text_color(c.fg).child(p.name))
         .child(h_flex().min_w(0).gap(6).items_center()
           .child(dot(tone))
-          .child(div().min_w(0).truncate().text_size(12).text_color(tone).child(f.label))),
+          .child(div().min_w(0).truncate().text_size(12).text_color(c.fg2).child(f.label))),
     ]);
     return v_flex().id(`desk-${a.address}`).w(CELL_W).h(CELL_H).flex_none().items_center().pt(CELL_TOP).rounded(12)
       .hover((s) => s.bg(A(LAV, 0.07))).active((s) => s.bg(A(LAV, 0.12)))
@@ -523,8 +522,8 @@ export class Office {
         .child(div().absolute().left(PLATE.left).top(PLATE.top).w(PLATE.w).h(PLATE.h).flex().items_center().justify_center().child(ic("square-terminal", 12, c.fg2))))
       .child(this.card(c, ring, [
         div().size(15).flex_none().flex().items_center().justify_center().child(ic("square-terminal", 15, c.fg2)),
-        v_flex().min_w(0).gap(2)
-          .child(div().max_w(96).truncate().text_size(13).font_weight(500).text_color(c.fg).child(t.name))
+        v_flex().flex_1().min_w(0).gap(2)
+          .child(div().min_w(0).truncate().text_size(13).font_weight(500).text_color(c.fg).child(t.name))
           .child(h_flex().min_w(0).gap(6).items_center()
             .child(dot(A(c.fg3, 0.6)))
             .child(div().truncate().text_size(12).text_color(c.fg3).child("Terminal"))),
@@ -549,7 +548,7 @@ export class Office {
           .child(ic("plus", 14)))))
       .child(this.card(c, selected ? A(LAV, 0.55) : c.w(0.08), [
         div().size(15).flex_none().rounded_full().border(1).border_color(c.w(0.18)),
-        v_flex().min_w(0).gap(2)
+        v_flex().flex_1().min_w(0).gap(2)
           .child(div().truncate().text_size(13).font_weight(500).text_color(c.fg2).child("Free desk"))
           .child(div().truncate().text_size(12).text_color(c.fg3).child(can.disabled ? "Machine away" : "Start an agent")),
       ]));
@@ -609,11 +608,11 @@ export class Office {
     const nAgents = people.length === 0 && !terms.length ? "No agents yet" : `${people.length} agent${people.length === 1 ? "" : "s"}`;
     const counts = terms.length ? `${nAgents} · ${terms.length} terminal${terms.length === 1 ? "" : "s"}` : nAgents;
     const narrow = cols <= 2; // a narrow team's sign shows the count as a number (the name needs the room)
-    // The team's sign: the project (its color, name, machine, branch) and, right, how many agents,
-    // the most urgent state, and + for a new agent. Dark cards on the floor; the project shown now
-    // has a teal edge.
+    // The team's sign, one plate on the floor: the project (its color, name, machine, branch), a
+    // divider, how many agents with the most urgent state's dot, and + for a new agent. An empty
+    // team says "No agents" (a lone "0" read as a glitch). The project shown now has a lavender edge.
     const pill = (el, ring = c.w(0.08)) => el.h(32).px(12).gap(8).items_center().rounded(10).bg(A(CARD, 0.86)).border(1).border_color(ring);
-    const plate = pill(h_flex().min_w(0).flex_shrink_1().overflow_hidden(), s.active ? A(LAV, 0.55) : c.w(0.08))
+    const plate = pill(h_flex().min_w(0).max_w(w).flex_shrink_1().overflow_hidden().pr(4), s.active ? A(LAV, 0.55) : c.w(0.08))
       .child(div().size(10).flex_none().rounded(4).bg(fill))
       .child(div().id(`zone-name-${s.id}`).min_w(0).flex_shrink(1).truncate().text_size(14).font_weight(500).text_color(s.active ? c.fg : c.fg2)
         .cursor_pointer().hover((x) => x.text_color(c.fg))
@@ -624,19 +623,19 @@ export class Office {
       .when(Boolean(s.machine), (e) => e.child(h_flex().min_w(0).flex_shrink(8).gap(4).items_center().text_size(12).text_color(c.fg3)
         .child(ic("server", 12, c.fg3)).child(div().min_w(0).truncate().child(s.machine))))
       .when(Boolean(s.branch), (e) => e.child(h_flex().min_w(0).flex_shrink(8).gap(4).items_center().font_family(F.mono).text_size(12).text_color(c.fg3)
-        .child(ic("git-branch", 12, c.fg3)).child(div().min_w(0).truncate().child(s.branch))));
-    const status = pill(h_flex().flex_none().pr(4))
+        .child(ic("git-branch", 12, c.fg3)).child(div().min_w(0).truncate().child(s.branch))))
+      .child(div().flex_none().w(1).h(16).bg(c.w(0.1)))
       .child(h_flex().id(`zone-status-${s.id}`).flex_none().gap(6).items_center().text_size(12).text_color(c.fg2)
         .tooltip(`${narrow ? `${counts}. ` : ""}${st ? `Most urgent here: ${st.label}` : "No agent has reported a state here"}`)
         .child(dot(st?.color ?? A(c.fg3, 0.6), false, 7))
-        .child(narrow ? count(people.length) : people.length === 0 && !terms.length ? div().child(nAgents)
+        .child(people.length === 0 && !terms.length ? div().whitespace_nowrap().child("No agents") : narrow ? count(people.length)
           : h_flex().gap(6).items_baseline().child(count(people.length, people.length === 1 ? "agent" : "agents"))
             .when(terms.length > 0, (e) => e.child(div().text_color(A(c.fg3, 0.6)).child("·")).child(count(terms.length, terms.length === 1 ? "terminal" : "terminals")))))
       .child(iconButton(c, `zone-add-${s.id}`, "plus", can.disabled ? () => {} : () => newAgentIn(s), { label: can.disabled ? can.why : `New agent or terminal in ${zoneName(s)}`, size: 24, iconSize: 14 })
         .when(can.disabled, (e) => e.opacity(0.4)));
     const sign = h_flex().id(`zone-sign-${s.id}`).w_full().h(SIGN_H).flex_none().pb(8).gap(8).items_center()
       .on_mouse_down("right", (_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: s.id } } }); })
-      .child(plate).child(div().flex_1()).child(status);
+      .child(plate);
     const el = v_flex().id(`zone-${s.id}`).w(w).h(h).flex_none()
       .child(sign)
       .child(h_flex().w(w).flex_wrap().gap(GAP).children(cells));

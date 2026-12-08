@@ -121,21 +121,32 @@ export function iconButton(c, id, icon, onClick, { active = false, label, size =
     .child(typeof icon === "string" ? svg(`${ROOT}/icons/${icon}.svg`).size(iconSize) : icon);
 }
 
-/** Figma Segmented: a pill track with the selected option raised. */
-export function segmented(c, id, options, value, onChange, { warm = null, fill = true } = {}) {
-  return h_flex().id(id).gap(2).p(2).rounded(12).flex_none()
+/** Figma Segmented: a pill track with the selected option raised.
+ *  `track`: the agent window's mode switcher look: a round-ended track (4% white, hairline) and
+ *  the chosen option lifted off it (10% white, a shadow, a 1px light line along its top edge),
+ *  round ends too (14 = the track's 18 less its 4px inset). Options may carry a
+ *  `tooltip` and an `extra` element after the label (a dot, a ✕). */
+export function segmented(c, id, options, value, onChange, { warm = null, fill = true, track = false } = {}) {
+  return h_flex().id(id).gap(2).flex_none()
+    .when(!track, (e) => e.p(2).rounded(12))
+    .when(track, (e) => e.p(3).rounded(18).bg(c.w(0.04)).border(1).border_color(c.w(0.06)))
     .children(options.map((o) => {
       const on = o.id === value;
-      return h_flex().id(`${id}-${o.id}`).h(28).px(12).gap(6).items_center().justify_center().rounded(10)
+      return h_flex().id(`${id}-${o.id}`).h(28).gap(6).items_center().justify_center()
+        .when(!track, (e) => e.px(12).rounded(10).text_size(12.5))
+        .when(track, (e) => e.relative().px(14).rounded(14).text_size(13))
         .when(fill, (e) => e.flex_1())
-        .text_size(12.5).font_weight(500).whitespace_nowrap().cursor_pointer()
-        .when(on, (e) => e.bg(c.raised).text_color(c.fg))
+        .font_weight(500).whitespace_nowrap().cursor_pointer()
+        .when(on && !track, (e) => e.bg(c.raised).text_color(c.fg))
+        .when(on && track, (e) => e.bg(c.w(0.1)).text_color(c.fg).shadow_md().child(div().absolute().top(0).left(14).right(14).h(1).bg(c.w(0.12))))
         .when(!on, (e) => e.text_color(c.fg3).hover((s) => s.bg(c.w(0.04)).text_color(c.fg2)).active((s) => s.bg(c.w(0.07))))
         .on_mouse_down("left", stop)
         .on_click((_e, cx) => onChange(o.id, cx))
+        .when(Boolean(o.tooltip), (e) => e.tooltip(o.tooltip))
         .when(Boolean(o.icon), (e) => e.child(o.icon))
         .child(o.label)
-        .when(o.count !== undefined, (e) => e.child(div().font_family(F.mono).text_size(10.5).text_color(on ? c.fg3 : A(c.fg3, 0.6)).child(String(o.count))));
+        .when(o.count !== undefined, (e) => e.child(div().font_family(F.mono).text_size(10.5).text_color(on ? c.fg3 : A(c.fg3, 0.6)).child(String(o.count))))
+        .when(Boolean(o.extra), (e) => e.child(o.extra));
     }));
 }
 

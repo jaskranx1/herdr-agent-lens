@@ -247,7 +247,7 @@ let CLOSED_AT = 0; // when closePopup last closed a window by its id
 export const popupOpen = () => Boolean(shared("lens.popup"));
 
 // The dim behind the window. Herdr dims only behind dialogs, so it's a window of its own: as big
-// as Herdr's, no frame, 40% black (sheet.js Scrim), opened just before the agent window so it
+// as Herdr's, no frame, 60% black (sheet.js Scrim), opened just before the agent window so it
 // sits under it. A press on it closes the agent window; it closes itself once none is open.
 const SCRIMS = new Set(); // ids of the open dims (each says so from its init, and when it goes)
 export function noteScrim(id, open) {

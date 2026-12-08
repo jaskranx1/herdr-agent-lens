@@ -2,7 +2,7 @@
 
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { C, A, F, ic, dot, statusOf, statusChip, underlineTabs, agentGlyph, ago, stop, iconButton } from "./kit.js";
+import { C, A, F, ic, dot, statusOf, statusChip, segmented, agentGlyph, ago, stop, iconButton } from "./kit.js";
 import { TABS, mode, setMode, closeChanges, activeContext, paneAgent, isBuild, rawFor, backToRich, showPanel, railFolded, foldRail, panelOpen, officeShown } from "./ctx.js";
 import { syncSummary } from "./gitsync.js";
 import { shared } from "herdr";
@@ -18,8 +18,8 @@ export function modebar(view) {
   const since = tab?.working_since ?? null;
   const hasChanges = Boolean(view.changeCount);
 
-  // Underline tabs, as in the design's Changes · Editor · Preview row: Terminal, and with an
-  // agent in it Understand and Activity (a shell has only Terminal); Changes only while it's open
+  // A segmented switcher (a track, the chosen mode lifted off it): Terminal, and with an agent
+  // in it Understand and Activity (a shell has only Terminal); Changes only while it's open
   // (from a changed file in the Git panel), with its own ✕ back to where it came from.
   const tabs = TABS.filter((m) => a || m.id === "build").map((m) => ({
     id: m.id,
@@ -51,7 +51,7 @@ export function modebar(view) {
         .child(ic("x", 12, c.fg3)),
     });
   }
-  const switcher = underlineTabs(c, "lens-modes", tabs, isBuild(now) ? "build" : now, (id) => { if (id !== "review") setMode(id); }, { height: 48, gap: 24 });
+  const switcher = segmented(c, "lens-modes", tabs, isBuild(now) ? "build" : now, (id) => { if (id !== "review") setMode(id); }, { fill: false, track: true });
 
   // The agent's real terminal is shown (a picker, or you asked for it): the way back.
   const raw = a && now === "build" && rawFor(a.address);

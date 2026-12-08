@@ -104,9 +104,12 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   blur what lies behind an element (Herdr's only blur, the layout's `window_blur`, shows the desktop
   through the whole window), so the page just showed through and read as broken. Popups open with
   `frame: "none"` so Herdr's frame doesn't cover them. Herdr's own menus keep Herdr's look.
-- **Tabs:** the mode bar (Build · Understand · Changes · Activity) and the panel head
-  (Agent · Files · Git, the first named after the mode) are underline tabs (`underlineTabs` in
-  `kit.js`): 13.5px labels, a 2px amber line under the chosen one.
+- **Tabs:** the mode bar (Terminal · Understand · Activity, Editor and Changes while open) is a
+  segmented switcher (`segmented(..., {track: true})` in `kit.js`): a round-ended track (4%
+  white, hairline, 3px inset) and the chosen mode lifted off it (10% white, `shadow_md`, a 1px
+  light line along its top edge, 14px ends: the track's 18 less its inset), 13px labels, no
+  icons. The panel head (Agent · Files · Git) keeps underline tabs (`underlineTabs`): 13.5px
+  labels, a 2px amber line under the chosen one.
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.
 - **Radius:** keycaps 4, buttons and inputs 10, rows 12, cards and panels 16, chips full.
@@ -252,10 +255,13 @@ logs), `agents.js` (per-agent settings and the screen reader),
   (`DESK_LIGHT`: from 18 art px left of the workstation, under chair, desk and card); `LIGHTS`
   puts `lamp-light`, `lava-light` and `counter-light` under their pieces, before every piece.
   All still, in Lite mode too.
-- **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
-  and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
-  status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
-  148 x 166: the workstation (128 x 112) and a name card (40px: logo, "Name · project", status).
+- **Teams** (`zone()`): a sign row (40px) holding one plate, no wider than the team: color
+  square, name (selects the project), machine and branch shrinking first, a divider, the most
+  urgent status dot with the agent count (narrow: just the number; none: "No agents", a lone "0"
+  read as a glitch), and + for a new agent; right-click opens Herdr's own space menu. Then cells
+  of 148 x 166: the workstation (128 x 112) and a name card, a plate the same width on every
+  desk (`CARD_W` 140 x 40: logo, the name, the status dot in its tone with quiet words; the
+  project is on the sign above and in the tooltip).
   Up to 4 desks a row (`maxCols`): the agents' seats (a gap is a free desk), then one desk per
   terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
   empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
@@ -363,7 +369,8 @@ logs), `agents.js` (per-agent settings and the screen reader),
   person), the name (15px, 500), the status as a pill in its tone (12% fill), then the project
   as a chip (24px, hairline, its color square) and the program and machine in quiet 12px text;
   the desk actions and ✕ on the right. A shell: its icon, "zsh · no agent in this tab" and the
-  branch chip. The body follows the mode: Terminal shows the rich view (role `live`) or
+  branch chip. In the window a faint light line runs along the head's top edge (clear of the
+  corners) so the window lifts off the dim (its `lg` shadow barely shows on it). The body follows the mode: Terminal shows the rich view (role `live`) or
   the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
   shell; `openTerminal` passes a terminal desk's address); Understand, Activity, Changes and the
   Editor show their role. Mods inside get
@@ -390,7 +397,7 @@ logs), `agents.js` (per-agent settings and the screen reader),
 - **The dim behind it** (`openScrim`, sheet.js `Scrim`): Herdr dims only behind dialogs, and a
   dialog would take Esc from the agent's terminal and can't be dragged, so the dim is a window of
   its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: scrimTop()}, frame: "none"}`, role
-  `scrim`, 40% black (Herdr has no backdrop blur: `window_blur` blurs only the desktop behind the
+  `scrim`, 60% black (Herdr has no backdrop blur: `window_blur` blurs only the desktop behind the
   app's own window). It starts below the top bar (`scrimTop`: the layout's padding and the `tabs`
   block, at the zoom; checked: a window there runs off the bottom, clipped), so the bar's tabs
   still take clicks: in the office a tab click opens that tab in the agent window

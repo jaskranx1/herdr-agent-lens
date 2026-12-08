@@ -59,9 +59,12 @@ export class SheetHead {
     const a = paneAgent(ctx); // the shown terminal's agent: none for a shell
     const close = iconButton(c, "sheet-close", "x", () => this.closeWindow(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 });
     // Presses on the head's empty parts drag the window (its buttons stop theirs). In the window
-    // it has no fill: the window's own rounded one shows, one color with the body (ctx.js popLayout).
-    const shell = (kids) => h_flex().id("sheet-head").size_full().pl(16).pr(12).gap(12).items_center()
-      .when(!this.popup, (e) => e.bg(c.side)).border_b(1).border_color(c.lineSoft).children(kids);
+    // it has no fill: the window's own rounded one shows, one color with the body (ctx.js popLayout);
+    // a faint light line along its top edge (clear of the 20px corners) lifts it off the dim.
+    const shell = (kids) => h_flex().id("sheet-head").relative().size_full().pl(16).pr(12).gap(12).items_center()
+      .when(!this.popup, (e) => e.bg(c.side)).border_b(1).border_color(c.lineSoft)
+      .when(Boolean(this.popup), (e) => e.child(div().absolute().top(0).left(20).right(20).h(1).bg(c.w(0.09))))
+      .children(kids);
     if (!a) {
       return shell([
         div().size(40).flex_none().rounded(10).bg(c.w(0.04)).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)),
@@ -130,7 +133,7 @@ export class SheetHead {
 }
 
 /** The dim behind the agent window (ctx.js openScrim): a frameless window as big as Herdr's,
- *  40% black, under the agent window (no blur: Herdr can't blur what's under an overlay). A press on it closes the agent window (stopped, so Herdr
+ *  60% black, under the agent window (no blur: Herdr can't blur what's under an overlay). A press on it closes the agent window (stopped, so Herdr
  *  doesn't drag the dim); it closes itself once no agent window is open. */
 export class Scrim {
   init(p, cx) {
@@ -157,7 +160,7 @@ export class Scrim {
       else if (this.seen) cx.timer.after(0, () => this.go());
     }
     const press = (_e, cx) => { cx.stop_propagation(); if (popupOpen()) closeSheet(); else this.go(); };
-    return div().id("lens-scrim").size_full().bg(A("#000000", 0.4))
+    return div().id("lens-scrim").size_full().bg(A("#000000", 0.6))
       .on_mouse_down("left", press)
       .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
   }
