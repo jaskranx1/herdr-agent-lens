@@ -1,7 +1,7 @@
 // The agent window's head, over the office (ctx.js openPopup: its title bar, the window is dragged
-// by it). Who the agent is: the developer's portrait and name. How it's doing: the same face and
-// words as at their desk (office.js faceOf), as a pill. Where: the project as a chip (its color
-// square and name), then the agent program and its machine in quiet text. Then the desk menu's
+// by it). Who the agent is: the developer's portrait (on a backdrop in the project's color) and
+// name. How it's doing: the same face and words as at their desk (office.js faceOf), as a dot on
+// the portrait's corner and a pill. Where: "project • program" (and its machine) in quiet text. Then the desk menu's
 // actions as buttons, and ✕ (Esc in the office) back to the whole office.
 
 import { div, image } from "gpui-kit";
@@ -15,6 +15,9 @@ import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent,
 import { canStop, canRestart } from "./visibility.js";
 import { isClaude } from "./agentlog.js";
 import { branchChip } from "./modebar.js";
+
+/** The portrait's backdrop for a project with no color of its own (Home): the office's lavender. */
+const PORTRAIT_BACK = "#b49cff";
 
 /** An action button that can be off: dimmed, its tooltip saying why. */
 function action(c, id, icon, label, why, off, onClick) {
@@ -85,11 +88,20 @@ export class SheetHead {
     const tone = TONES(c)[f.tone] ?? c.fg3;
     const name = p?.name ?? a.program?.name ?? "Agent";
 
-    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each).
-    const face = div().id("sheet-portrait").size(48).flex_none().rounded(12).overflow_hidden().bg(c.w(0.05))
+    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each), on a
+    // backdrop in the project's color (lavender for Home, which has none) so they stand off the
+    // dark head. How they're doing: a status dot on its bottom-right corner, ringed in the head's
+    // own color so it reads as cut out of the tile.
+    const back = color ? fill : PORTRAIT_BACK;
+    const tile = div().size(48).rounded(12).overflow_hidden().bg(A(back, 0.45))
+      .border(1).border_color(A(back, 0.6))
       .flex().justify_center().when(Boolean(p), (e) => e.items_end()).when(!p, (e) => e.items_center()) // a portrait stands on the edge; a logo sits centered
-      .tooltip(`${name}: ${f.label}. ${f.detail}`)
       .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none() : agentGlyph(c, a.program, 20));
+    const badge = div().id("sheet-portrait-status").absolute().right(-3).bottom(-3).size(16).rounded_full()
+      .bg(tone).border(3).border_color(this.popup ? c.term : c.side);
+    const face = div().id("sheet-portrait").relative().size(48).flex_none()
+      .tooltip(`${name}: ${f.label}. ${f.detail}`)
+      .child(tile).child(badge);
 
     // Who and how: the name, then how they're doing as a pill in its tone.
     const status = h_flex().id("sheet-status").flex_shrink(1).min_w(0).h(22).px(8).gap(6).items_center().rounded(11)
@@ -97,24 +109,21 @@ export class SheetHead {
       .tooltip(f.detail)
       .child(dot(tone))
       .child(div().truncate().child(f.label));
-    // Where: the project as a chip (a place, not a word in a list), then the program and machine.
+    // Where: one quiet line, "project • program", then the machine for a remote project.
     const project = zoneName(zone) || "No project";
-    const chip = h_flex().id("sheet-project").flex_none().max_w(200).h(24).px(8).gap(6).items_center().rounded(8)
-      .border(1).border_color(c.w(0.08)).bg(c.w(0.03)).text_size(12.5).text_color(c.fg2)
-      .tooltip(zone?.machine ? `Project: ${project}, on ${zone.machine}` : `Project: ${project}`)
-      .child(div().size(8).flex_none().rounded(2).bg(fill))
-      .child(div().min_w(0).truncate().child(project));
-    const sep = () => div().flex_none().text_color(A(c.fg3, 0.6)).child("·");
+    const sep = () => div().flex_none().text_color(A(c.fg3, 0.6)).child("•");
     const who = v_flex().flex_1().min_w(0).gap(6)
       .child(h_flex().min_w(0).gap(8).items_center()
         .child(div().flex_none().max_w(200).truncate().text_size(15).font_weight(500).text_color(c.fg).child(name))
         .child(status))
-      .child(h_flex().min_w(0).gap(8).items_center()
-        .child(chip)
-        .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(c.fg3)
-          .child(agentGlyph(c, a.program, 12, c.fg3))
-          .child(div().flex_none().whitespace_nowrap().child(a.program?.name ?? "Agent"))
-          .when(Boolean(zone?.machine), (e) => e.child(sep()).child(h_flex().flex_none().gap(4).items_center().child(ic("server", 11, c.fg3)).child(zone.machine)))));
+      .child(h_flex().min_w(0).gap(6).items_center().text_size(12.5).text_color(c.fg3)
+        .child(div().id("sheet-project").min_w(0).max_w(200).truncate().text_color(c.fg2)
+          .tooltip(zone?.machine ? `Project: ${project}, on ${zone.machine}` : `Project: ${project}`)
+          .child(project))
+        .child(sep())
+        .child(agentGlyph(c, a.program, 12, c.fg3))
+        .child(div().flex_none().whitespace_nowrap().child(a.program?.name ?? "Agent"))
+        .when(Boolean(zone?.machine), (e) => e.child(sep()).child(h_flex().flex_none().gap(4).items_center().child(ic("server", 11, c.fg3)).child(zone.machine))));
 
     // The desk menu's actions (office.js), each with its rule and reason (visibility.js).
     const st = canStop(a);
