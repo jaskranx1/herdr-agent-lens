@@ -111,7 +111,9 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   inset) and the chosen one lifted off it in the primary color with its dark foreground
   (`shadow_md`, a 1px light line along its top edge, 14px ends: the track's 18 less its inset),
   13px labels, no icons. Marks on the chosen segment take its foreground (the Editor's unsaved
-  dot, Changes' ✕). In the agent window the mode bar has no line under it. (`underlineTabs` is
+  dot, Changes' ✕). In the agent window the mode bar has no line under it and
+  is laid out as a page bar: the chosen mode's name (14/500) and the branch chip on the left,
+  the switcher on the right ("Rich view", when the raw terminal shows, just before it). (`underlineTabs` is
   unused now.)
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.

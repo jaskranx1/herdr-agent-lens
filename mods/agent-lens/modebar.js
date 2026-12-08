@@ -51,7 +51,8 @@ export function modebar(view) {
         .child(ic("x", 12, c.primaryFg)), // Changes is the chosen mode whenever it shows: on the primary fill
     });
   }
-  const switcher = segmented(c, "lens-modes", tabs, isBuild(now) ? "build" : now, (id) => { if (id !== "review") setMode(id); }, { fill: false, track: true });
+  const chosen = isBuild(now) ? "build" : now;
+  const switcher = segmented(c, "lens-modes", tabs, chosen, (id) => { if (id !== "review") setMode(id); }, { fill: false, track: true });
 
   // The agent's real terminal is shown (a picker, or you asked for it): the way back.
   const raw = a && now === "build" && rawFor(a.address);
@@ -59,6 +60,19 @@ export function modebar(view) {
     .border(1).border_color(c.line).bg(c.raised).text_color(c.fg).cursor_pointer().hover((s) => s.border_color(c.w(0.14))).active((s) => s.bg(c.w(0.03)))
     .tooltip("Back to the rich view of this agent").on_mouse_down("left", stop).on_click(() => backToRich(a.address))
     .child(ic("message-square-text", 14, c.fg3)).child("Rich view");
+  // In the agent window: the page's title (the chosen mode) and the branch on the left, the
+  // switcher on the right (the way back to the rich view just before it). The window's head
+  // (sheet.js) above names the agent and its state.
+  if (view.popup) {
+    return h_flex().size_full().pl(16).pr(16).gap(16).items_center()
+      .child(h_flex().flex_1().min_w(0).gap(10).items_center()
+        .child(div().id("lens-mode-title").flex_none().whitespace_nowrap().text_size(14).font_weight(500).text_color(c.fg)
+          .child(tabs.find((t) => t.id === chosen)?.label ?? "Terminal"))
+        .when(Boolean(ctx.branch), (e) => e.child(branchChip(c, ctx.branch))))
+      .when(Boolean(raw), (e) => e.child(back))
+      .child(div().flex_none().child(switcher));
+  }
+
   // In the office the agent window's head (sheet.js) names the agent and its state: here only the
   // branch and the rail's toggle.
   const office = officeShown();
