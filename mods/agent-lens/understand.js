@@ -7,9 +7,11 @@ import { h_flex, v_flex, InputState, Input, TextView, ScrollHandle } from "gpui-
 import { shared, setShared, checking } from "herdr";
 import { C, A, F, ic, art, badge, aiBadge, verifiedBadge, button, iconButton, segmented, emptyState, stat, skeleton, spinner, highlight, splitPath, stop, plusMinus, changeKinds, problem } from "./kit.js";
 import { humanizeGit } from "./humanize.js";
-import { store, refresh, diffOf, poll, selectFile, FILE_STATUS, revealInGit } from "./store.js";
+import { store, refresh, diffOf, poll, selectFile, FILE_STATUS, revealInGit, fileSig, personOf } from "./store.js";
 import { age } from "./perf.js";
-import { diffText, hash } from "./git.js";
+import { diffText, hash, fileDiff } from "./git.js";
+import { session, refreshSession } from "./session.js";
+import { editsOf, changeTimes, commandFor, recFor, touched, wholeFile, mineHunks, countSigns, patchText } from "./authored.js";
 import { mode, setMode, showPanel, level, setLevel, activeContext } from "./ctx.js";
 import * as ai from "./ai.js";
 import { canExplain, checkClaude } from "./visibility.js";
@@ -24,23 +26,121 @@ const SUGGEST = ["What could break?", "Is this change tested?", "Which part shou
 // past it nothing new was ever saved again.
 const SAVE_LIMIT = 400000;
 
-/** The explanation key for the current change set and level. */
-export function explainKey(lv = level()) {
+// ── Whose changes ───────────────────────────────────────────────────────────
+
+/** A file's parsed diff: read on first ask with `cx`, else only if it's read already (the Learn
+ *  panel asks without one). */
+function knownDiff(cx, f) {
+  if (cx) return diffOf(cx, f)?.diff ?? null;
+  const e = store().diffs.get(f.path);
+  return e && e.sig === fileSig(f) ? e.diff : null;
+}
+
+/** What Understand is about: the shown agent's own changes ("agent": what its session log says
+ *  it changed, authored.js) or every uncommitted change ("all"), as the person picks (shared
+ *  "lens.understandScope", the agent's by default). `ready` false while its log is read. Every
+ *  change when its changes can't be told apart: `can` false, `why` says why. With `cx`, reads
+ *  what's new (its log, the files' times and diffs). The agent's part (`agentFiles`, `mine`:
+ *  path -> { rec, whole, hunks }) is there in either scope. */
+export function scopeOf(d, cx = null) {
+  const ctx = activeContext();
+  const a = ctx.agent;
+  const name = (a && personOf(a.address)?.name) || a?.program?.name || "The agent";
+  const want = shared("lens.understandScope") === "all" ? "all" : "agent";
+  const all = { scope: "all", want, can: false, why: null, ready: true, name, agent: a, files: d.files, totals: d.totals, agentFiles: [], mine: new Map(), agentTotals: null, sig: null, who: null };
+  if (!a) return all;
+  // Still finding or reading its log: the agent's scope waits ("Finding…"), the other doesn't.
+  const pending = { ...all, scope: want, can: true, ready: false, files: want === "all" ? d.files : [], totals: want === "all" ? d.totals : null };
+  const ses = session();
+  if (ses.address !== a.address) return pending; // refreshSession catches up on this draw
+  if (ses.kind !== "claude" && ses.kind !== "codex") return { ...all, why: "not-reported" };
+  const edits = editsOf(ses.who, d.on ?? ctx.on, cx);
+  if (!edits) return ses.reason === "no-transcript" || ses.reason === "unreadable" ? { ...all, why: "no-log" } : pending;
+  if (!edits.ready) return edits.error ? { ...all, why: "unreadable" } : pending;
+  // When the files last changed: a file a command of the agent changed is its too.
+  const times = edits.wins.length ? changeTimes(cx, d.root, d.on ?? ctx.on, d.files, store().sig) : null;
+  if (edits.wins.length && !times) return pending;
+  const files = [], mine = new Map();
+  const t = { files: 0, add: 0, del: 0, added: 0, modified: 0, deleted: 0, renamed: 0, conflict: 0 };
+  let loads = 0;
+  for (const f of d.files) {
+    const rec = recFor(edits, d.root, f, times ? commandFor(edits, f, times) : null);
+    if (!touched(rec, f)) continue;
+    const whole = wholeFile(rec, f);
+    let hunks = null, add = f.add, del = f.del;
+    // Which of its hunks are the agent's, once the file's diff is read (the whole file's numbers
+    // until then). At most 30 read for this; the rest when shown.
+    const diff = whole ? null : knownDiff(cx && loads++ < 30 ? cx : null, f);
+    if (diff) {
+      hunks = mineHunks(rec, f, diff.hunks);
+      if (hunks.some((x) => !x)) ({ add, del } = countSigns(diff.hunks.filter((_, i) => hunks[i])));
+    }
+    files.push(f);
+    mine.set(f.path, { rec, whole, hunks });
+    t.files++; t.add += add; t.del += del;
+    if (t[f.status] !== undefined) t[f.status]++;
+  }
+  const agent = want === "agent";
+  return { ...all, scope: want, can: true, ready: true, files: agent ? files : d.files, totals: agent ? t : d.totals, agentFiles: files, mine, agentTotals: t,
+    sig: files.map((f) => `${f.path}:${fileSig(f)}`).join(","), who: hash(edits.log) };
+}
+
+const ctxProgram = (sc) => sc.agent?.program?.name ?? null;
+
+/** The agent's hunks as a diff for a prompt, and with `others` the rest of the uncommitted
+ *  changes after them: the files it didn't touch and the hunks of its files that aren't its. */
+async function agentDiff(d, sc, others) {
+  const read = async (f) => {
+    const e = store().diffs.get(f.path);
+    if (e?.diff && e.sig === fileSig(f)) return e.diff;
+    return f.folder ? null : fileDiff(d.root, d.on, f, d.hasHead);
+  };
+  const empty = (f) => (f.binary ? "(a binary file)" : f.folder ? "(a nested repository)" : "(no text changes)");
+  const mine = [], rest = [];
+  for (const f of sc.agentFiles) {
+    const m = sc.mine.get(f.path);
+    const hunks = (await read(f))?.hunks ?? [];
+    const v = mineHunks(m.rec, f, hunks);
+    mine.push({ f, hunks: hunks.filter((_, i) => v[i]), note: hunks.length ? null : empty(f) });
+    if (others && v.some((x) => !x)) rest.push({ f, hunks: hunks.filter((_, i) => !v[i]) });
+  }
+  const text = patchText(mine, others ? 80000 : 100000);
+  if (!others) return { mine: text, others: null };
+  let read_ = 0;
+  for (const f of d.files) {
+    if (sc.mine.has(f.path)) continue;
+    // At most 30 files read for this: past that, their names only.
+    if (read_ >= 30) { rest.push({ f, hunks: [], note: "(left out: too many changes to include)" }); continue; }
+    read_++;
+    const hunks = (await read(f))?.hunks ?? [];
+    rest.push({ f, hunks, note: hunks.length ? null : empty(f) });
+  }
+  return { mine: text, others: rest.length ? patchText(rest, 24000) : "" };
+}
+
+/** The explanation key for the current change set (or the agent's part of it) and level. */
+export function explainKey(lv = level(), sc = null) {
   const S = store();
-  if (!S.root || !S.sig) return null;
+  if (!S.root || !S.sig || !S.data) return null;
+  sc ??= scopeOf(S.data);
+  if (sc.scope === "agent") return sc.ready && sc.files.length ? `explain:${S.root}:${hash(sc.sig)}:${lv}:by:${sc.who}` : null;
   if (S.sigHashOf !== S.sig) { S.sigHashOf = S.sig; S.sigHash = hash(S.sig); } // once per change set
   return `explain:${S.root}:${S.sigHash}:${lv}`;
 }
 
 /** The explanation to show: this change set's, else (the agent kept editing after you asked, or
- *  since) the newest one for this repository and level, marked `earlier`. Before, the answer you
- *  paid for vanished as soon as the diff moved on, and asking again paid again. */
-export function explainFor(lv = level()) {
-  const key = explainKey(lv);
+ *  since) the newest one for this repository, level and scope, marked `earlier`. Before, the
+ *  answer you paid for vanished as soon as the diff moved on, and asking again paid again. */
+export function explainFor(lv = level(), sc = null) {
+  const S = store();
+  sc ??= S.data ? scopeOf(S.data) : null;
+  const key = explainKey(lv, sc);
   if (!key) return { key: null, ex: null, earlier: false };
   const now = ai.answer(key);
   if (now) return { key, ex: now, earlier: false };
-  const pre = `explain:${store().root}:`, suf = `:${lv}`;
+  // The agent's explanations end in ":by:<its log>", so every-change ones (ending in the level)
+  // never stand in for them, nor the other way round.
+  const pre = `explain:${store().root}:`, suf = sc?.scope === "agent" ? `:${lv}:by:${sc.who}` : `:${lv}`;
   let best = null;
   for (const k of ai.keys()) {
     if (!k.startsWith(pre) || !k.endsWith(suf)) continue;
@@ -113,15 +213,17 @@ export class Understand {
 
   // Runs Claude on the real diff (read-only). Needs a moment to collect the diff first. `what`
   // says which part waits ("explain" or "ask"), so asking a question doesn't hide the explanation.
-  withDiff(cx, what, key, fn) {
+  // `fn` gets { mine, others }: the diff in scope (`sc`: the agent's hunks, or every change) and,
+  // with `others` in the agent's scope, the rest of the uncommitted changes.
+  withDiff(cx, what, key, fn, { sc = null, others = false } = {}) {
     const S = store();
     if (!S.data) return;
-    const root = S.root, on = S.on, hasHead = S.data.hasHead;
+    const d = S.data, root = S.root, on = S.on, hasHead = S.data.hasHead;
     this.prep[what]++;
     cx.notify();
     cx.spawn(async (cx) => {
       let diff = null;
-      try { diff = await diffText(root, on, hasHead); }
+      try { diff = sc?.scope === "agent" ? await agentDiff(d, sc, others) : { mine: await diffText(root, on, hasHead), others: null }; }
       catch (e) { ai.fail(key, humanizeGit(e, "read the changes")); }
       this.prep[what]--;
       if (diff != null) fn(diff, { root, on }, cx);
@@ -130,12 +232,17 @@ export class Understand {
   }
 
   explain(cx) {
-    const key = explainKey();
+    const sc = this.sc;
+    const key = explainKey(level(), sc);
     if (!key) return;
     const S = store(), ctx = activeContext();
-    const context = `${S.root.split("/").pop()}${S.data?.branch ? ` on ${S.data.branch}` : ""}${ctx.agent ? `, changed with ${ctx.agent.program?.name}` : ""}`;
+    const where = `${S.root.split("/").pop()}${S.data?.branch ? ` on ${S.data.branch}` : ""}`;
+    const program = ctx.agent?.program?.name;
+    const context = sc?.scope === "agent"
+      ? `${where}: only the changes ${sc.name}${program && program !== sc.name ? ` (${program})` : ""} made; the repository's other uncommitted changes are left out`
+      : `${where}${program ? `, changed with ${program}` : ""}`;
     const lv = level();
-    this.withDiff(cx, "explain", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.explainChangesPrompt(diff, lv, context), cwd: root, on, json: true }, cx));
+    this.withDiff(cx, "explain", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.explainChangesPrompt(diff.mine, lv, context), cwd: root, on, json: true }, cx), { sc });
   }
 
   ask(question, cx) {
@@ -157,8 +264,11 @@ export class Understand {
 
   runQuestion(key, q, cx) {
     this.live.add(key);
-    const lv = level(), file = this.file;
-    this.withDiff(cx, "ask", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.questionPrompt(q, diff, lv, file), cwd: root, on }, cx));
+    const lv = level(), file = this.file, sc = this.sc;
+    // In the agent's scope Claude gets its changes first and the rest after: a question about
+    // any other change can be answered too.
+    const who = sc?.scope === "agent" ? sc.name : null;
+    this.withDiff(cx, "ask", key, (diff, { root, on }, cx) => ai.ask(key, { prompt: ai.questionPrompt(q, diff.mine, lv, file, { who, others: diff.others }), cwd: root, on }, cx), { sc, others: true });
   }
 
   /** Ask a question again (it failed, or Herdr reloaded before its answer came). */
@@ -179,24 +289,71 @@ export class Understand {
     const c = C();
     // Hidden behind another mode: nothing to build (showing it changes the layout, which redraws).
     if (mode() !== "understand" && !checking()) return div().size_full().bg(c.bg);
-    if (!checking()) refresh(cx, age(3500));
+    // The agent's session too: its log says which changes are its (scopeOf).
+    if (!checking()) { refresh(cx, age(3500)); refreshSession(cx, age(6000)); }
     const S = store();
     if (!S.data || !S.data.files.length) return this.empty(c, S);
     const d = S.data;
-    const files = annotatable(d.files);
+    const sc = scopeOf(d, checking() ? null : cx);
+    this.sc = sc;
+    const files = annotatable(sc.files);
     if (!this.file || !files.some((f) => f.path === this.file)) this.file = files[0]?.path ?? null;
-    const { ex, earlier } = explainFor();
-    const wide = this.width >= 1080;
-    const left = this.explanation(c, d, ex, cx, earlier);
-    const right = v_flex().gap(12).when(wide, (e) => e.w(468).flex_none()).child(this.annotated(c, d, cx)).child(this.codeAnswer(c, d));
-    return v_flex().id("root").size_full().relative().bg(c.bg)
-      .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 20) { this.width = size.width; cx.notify(); } })
-      .child(v_flex().id("lens-understand-scroll").flex_1().min_h(0).overflow_y_scrollbar().px(32).pt(24).pb(40)
-        .child(this.summary(c, d, ex))
+    let body;
+    // The agent's scope with nothing of its in it (or still reading its log).
+    if (sc.scope === "agent" && (!sc.ready || !sc.files.length)) body = this.noneYet(c, d, sc);
+    else {
+      const { ex, earlier } = explainFor(level(), sc);
+      const wide = this.width >= 1080;
+      const left = this.explanation(c, d, ex, cx, earlier, sc);
+      const right = v_flex().gap(12).when(wide, (e) => e.w(468).flex_none()).child(this.annotated(c, d, cx, sc)).child(this.codeAnswer(c, d));
+      body = v_flex()
+        .child(this.summary(c, d, ex, sc))
         .child(wide
           ? h_flex().mt(28).gap(28).items_start().child(v_flex().flex_1().min_w(0).child(left)).child(right)
-          : v_flex().mt(28).gap(24).child(right).child(left)))
-      .child(this.composer(c, cx));
+          : v_flex().mt(28).gap(24).child(right).child(left));
+    }
+    return v_flex().id("root").size_full().relative().bg(c.bg)
+      .on_size_change((size, cx) => { if (Math.abs(size.width - this.width) > 20) { this.width = size.width; cx.notify(); } })
+      .child(v_flex().id("lens-understand-scroll").flex_1().min_h(0).overflow_y_scrollbar().px(32).pt(20).pb(40)
+        .child(this.scopeBar(c, d, sc))
+        .child(body))
+      .child(this.composer(c, cx, sc));
+  }
+
+  /** Whose changes this is about: the agent's own or all of them, and where that comes from. */
+  scopeBar(c, d, sc) {
+    const repo = d.root.split("/").pop();
+    const note = (text, tip) => h_flex().id("lens-scope-note").min_w(0).gap(6).items_center().text_size(12).text_color(c.fg3)
+      .when(Boolean(tip), (e) => e.tooltip(tip))
+      .child(ic("info", 13, c.fg3)).child(div().min_w(0).truncate().child(text));
+    // No way to tell the agent's changes apart: every change, and why.
+    if (!sc.can) {
+      if (!sc.agent) return div();
+      const program = sc.agent.program?.name ?? "This agent";
+      const text = sc.why === "not-reported" ? `${program} doesn't log its edits, so this is every uncommitted change in ${repo}`
+        : sc.why === "unreadable" ? `Couldn't read ${sc.name}'s session log, so this is every uncommitted change in ${repo}`
+        : `${sc.name} has no session log yet, so this is every uncommitted change in ${repo}`;
+      return h_flex().mb(16).child(note(text, null));
+    }
+    const n = sc.ready ? sc.agentFiles.length : "…";
+    return h_flex().mb(16).gap(16).items_center()
+      .child(segmented(c, "lens-scope", [
+        { id: "agent", label: `${sc.name}'s changes`, count: n, tooltip: `Only what ${sc.name} changed` },
+        { id: "all", label: "All changes", count: d.files.length, tooltip: `Every uncommitted change in ${repo}: yours, other agents' and what commands changed` },
+      ], sc.scope, (id) => setShared("lens.understandScope", id), { fill: false }))
+      .when(sc.scope === "agent", (e) => e.child(note(`Read from ${sc.name}'s session log`,
+        `Agent Lens reads the edits ${sc.name} made from its session log, and the files its commands changed (a command that names the file, or an install and its lock file), and shows only those. Everything else is under All changes. You can still ask about any change below.`)));
+  }
+
+  /** The agent's scope with none of its changes in it: say so, and offer every change. */
+  noneYet(c, d, sc) {
+    if (!sc.ready) return this.loading(c, `Finding ${sc.name}'s changes…`);
+    const n = d.files.length, repo = d.root.split("/").pop();
+    const working = sc.agent?.status === "working";
+    const body = `${n === 1 ? "The uncommitted change" : `The ${n} uncommitted changes`} in ${repo} ${n === 1 ? "isn't" : "aren't"} ${sc.name}'s: ${n === 1 ? "it" : "they"} came from you, another agent or a command.${working ? ` ${sc.name}'s edits show up here as it makes them.` : ""}`;
+    return v_flex().rounded(16).border(1).border_color(c.lineSoft).bg(c.surface).py(40)
+      .child(emptyState(c, ic("lightbulb", 18, c.fg3), working ? `${sc.name} hasn't changed a file yet` : `Nothing uncommitted from ${sc.name}`, body,
+        button(c, "lens-scope-show-all", "secondary", [`Show all ${n} change${n === 1 ? "" : "s"}`, ic("arrow-right", 13)], () => setShared("lens.understandScope", "all"))));
   }
 
   empty(c, S) {
@@ -220,17 +377,18 @@ export class Understand {
       .child(emptyState(c, ic("lightbulb", 18, c.fg3), "Nothing to explain yet", body, toBuild));
   }
 
-  summary(c, d, ex) {
+  summary(c, d, ex, sc) {
     const ctx = activeContext();
     const j = ex?.status === "done" ? ex.json : null;
-    const t = d.totals;
+    const t = sc.totals ?? d.totals;
+    const mine = sc.scope === "agent";
     return v_flex().relative().overflow_hidden().rounded(16).border(1).border_color(c.lineSoft).bg(c.surface).p(24)
       .child(h_flex().gap(8).items_center().text_size(12)
         .child(h_flex().gap(6).items_center().font_weight(500).text_color(c.fg2).child(ic("lightbulb", 14, c.fg3)).child("Change summary"))
         .child(div().min_w(0).truncate().text_color(c.fg3).child([ctx.agent?.program?.name, d.root.split("/").pop(), d.branch].filter(Boolean).join(" · ")))
         .child(h_flex().ml_auto().gap(8).items_center().child(verifiedBadge(c, "Files and lines from git"))))
       .child(div().mt(12).max_w(860).text_size(24).line_height(1.3).font_weight(500).text_color(c.fg)
-        .child(j?.title ?? `${t.files} file${t.files === 1 ? "" : "s"} changed in ${d.root.split("/").pop()}`))
+        .child(j?.title ?? (mine ? `${t.files} file${t.files === 1 ? "" : "s"} changed by ${sc.name}` : `${t.files} file${t.files === 1 ? "" : "s"} changed in ${d.root.split("/").pop()}`)))
       .child(h_flex().mt(8).gap(8).text_size(14).line_height(1.55).text_color(c.fg2)
         .child(div().flex_none().text_color(c.fg3).child("Objective"))
         .child(div().min_w(0).child(j?.objective ?? "Not explained yet. Use “Explain these changes” below to have Claude read the diff.")))
@@ -243,10 +401,13 @@ export class Understand {
           .tooltip("The changed files are in the Git panel: click one to see its change"))));
   }
 
-  explanation(c, d, ex, cx, earlier = false) {
+  explanation(c, d, ex, cx, earlier = false, sc = this.sc) {
     const lv = level();
-    const head = h_flex().items_end().justify_between().gap(16)
-      .child(v_flex()
+    const mine = sc?.scope === "agent";
+    const n = (sc?.totals ?? d.totals).files;
+    // The level switch goes under the title when the column is too narrow for both (it was cut off).
+    const head = h_flex().flex_wrap().items_end().justify_between().gap_x(16).gap_y(12)
+      .child(v_flex().flex_auto().min_w(0)
         .child(div().text_size(16).font_weight(500).text_color(c.fg).child("Explain the changes"))
         .child(div().mt(4).text_size(13).text_color(c.fg3).child("Pick a level. Explanations are written on demand from the real diff")))
       .child(div().w(288).flex_none().child(segmented(c, "lens-level", LEVELS, lv, (id) => setLevel(id))));
@@ -262,15 +423,17 @@ export class Understand {
     if (this.prep.explain > 0 && (!ex || ex.status !== "loading")) body = this.loading(c, "Collecting the diff…");
     else if (!ex) {
       body = v_flex().mt(20).gap(12).rounded(12).border(1).border_color(c.lineSoft).bg(c.surface).p(20)
-        .child(h_flex().gap(8).items_center().child(ic("lightbulb", 16, c.fg3)).child(div().text_size(14).font_weight(500).text_color(c.fg).child(`Explain ${d.totals.files} changed file${d.totals.files === 1 ? "" : "s"} at ${LEVELS.find((l) => l.id === lv).label.toLowerCase()} level`)))
-        .child(div().text_size(13).line_height(1.55).text_color(c.fg3).child("Claude Code reads the uncommitted diff (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. This uses your Claude plan and takes up to a minute."))
+        .child(h_flex().gap(8).items_center().child(ic("lightbulb", 16, c.fg3)).child(div().text_size(14).font_weight(500).text_color(c.fg).child(`Explain ${mine ? `${sc.name}'s ` : ""}${n} changed file${n === 1 ? "" : "s"} at ${LEVELS.find((l) => l.id === lv).label.toLowerCase()} level`)))
+        .child(div().text_size(13).line_height(1.55).text_color(c.fg3).child(mine
+          ? `Claude Code reads the changes ${sc.name === ctxProgram(sc) ? "this agent" : sc.name} made (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. Other uncommitted changes are left out. This uses your Claude plan and takes up to a minute.`
+          : "Claude Code reads the uncommitted diff (read-only: it can open files but never edit or run anything) and writes what changed, why, how it works, the concepts involved and what it could affect. This uses your Claude plan and takes up to a minute."))
         .child(h_flex().gap(8)
           .child(explainButton()));
     } else if (ex.status === "loading") body = this.loading(c, "Claude is reading the diff and the repository…");
     else if (ex.status === "error") {
       body = v_flex().mt(20).gap(10).rounded(12).border(1).border_color(A(c.error, 0.25)).bg(A(c.error, 0.05)).p(16)
         .child(problem(c, { title: ex.title ?? "Couldn't write the explanation", body: ex.body ?? ex.text, detail: ex.detail }))
-        .child(h_flex().child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey()); this.explain(cx); }, { disabled: can.disabled }))));
+        .child(h_flex().child(((b) => (can.disabled ? b.tooltip(can.why) : b))(button(c, "lens-retry", "secondary", "Try again", (_e, cx) => { ai.forget(explainKey(level(), this.sc)); this.explain(cx); }, { disabled: can.disabled }))));
     } else if (!ex.json) {
       body = v_flex().mt(20).gap(10).child(h_flex().child(aiBadge(c))).child(md(c, "lens-ex-raw", ex.text));
     } else body = this.sections(c, d, ex.json);
@@ -310,7 +473,8 @@ export class Understand {
   }
 
   step(c, d, st, k) {
-    const known = st.file && d.files.find((f) => f.path === st.file || st.file.endsWith("/" + f.path));
+    const pool = this.sc?.files ?? d.files;
+    const known = st.file && pool.find((f) => f.path === st.file || st.file.endsWith("/" + f.path));
     return h_flex().id(`step-${k}`).gap(12).items_start().px(8).py(6).rounded(8).hover((s) => s.bg(c.w(0.05)))
       .child(div().mt(2).size(18).flex_none().rounded_full().bg(c.w(0.05)).flex().items_center().justify_center().font_family(F.mono).text_size(10.5).text_color(c.fg2).child(String(k + 1)))
       .child(div().flex_1().min_w(0).child(md(c, `lens-step-${k}`, st.text ?? "")))
@@ -392,10 +556,12 @@ export class Understand {
 
   // ── Annotated code ──────────────────────────────────────────────────────────
 
-  annotated(c, d, cx) {
-    const files = annotatable(d.files);
+  annotated(c, d, cx, sc) {
+    const files = annotatable(sc.files);
     const f = files.find((x) => x.path === this.file) ?? files[0];
     if (!f) return div();
+    // In the agent's scope only its hunks show; the rest of the file's are counted under them.
+    const m = sc.scope === "agent" ? sc.mine.get(f.path) : null;
     const idx = files.indexOf(f);
     const entry = diffOf(cx, f);
     const { dir, name } = splitPath(f.path);
@@ -406,20 +572,30 @@ export class Understand {
       .child(h_flex().min_w(0).flex_1().font_family(F.mono).text_size(12)
         .when(Boolean(dir), (e) => e.child(div().min_w(0).truncate().text_color(c.fg3).child(`${dir}/`)))
         .child(div().flex_none().text_color(c.fg).child(name)))
+      .when(Boolean(m?.rec?.byCommand), (e) => e.child(h_flex().id("lens-annot-cmd").flex_none().gap(4).items_center().text_size(11).text_color(c.fg3)
+        .tooltip(`Changed while ${sc.name} ran “${m.rec.byCommand}”, so the whole file counts as its change`)
+        .child(ic("square-terminal", 12, c.fg3)).child("By a command")))
       .child(div().flex_none().text_size(11).text_color(c.fg3).child(`${st.label} · ${idx + 1}/${files.length}`))
       .when(files.length > 1, (e) => e.child(iconButton(c, "lens-prev-file", "chevron-down", go(1), { label: "Next changed file", size: 24, iconSize: 13 })))
       .child(iconButton(c, "lens-open-changes", "arrow-up-right", () => revealInGit(d.root, f.path), { label: "Show in the Git panel (click it there to see the change)", size: 24, iconSize: 14 }));
     // Drawn in pages: a new file is one hunk of its every line, and drawing a thousand rows at
     // once took longer than Herdr allows a view (it showed "could not be re-rendered").
     let limit = this.fileLimit?.[f.path] ?? 200;
-    let lines = [], total = 0;
+    let lines = [], total = 0, hidden = 0;
     if (entry?.diff) {
+      let hunks = entry.diff.hunks;
+      if (m) {
+        const v = mineHunks(m.rec, f, hunks);
+        const kept = hunks.filter((_, i) => v[i]);
+        hidden = hunks.length - kept.length;
+        hunks = kept;
+      }
       const del = f.status === "deleted";
       const shown = (l) => (del ? l.sign !== "+" : l.sign !== "-");
       // A step's file:line: the closest line the diff shows (it may cite a line just outside a
       // hunk), drawing enough pages to reach it.
       let best = null;
-      for (const h of entry.diff.hunks) {
+      for (const h of hunks) {
         for (const l of h.lines) {
           if (!shown(l)) continue;
           total++;
@@ -431,7 +607,7 @@ export class Understand {
         this.jumpLine = best.n;
         if (best.at > limit) { limit = best.at + 100; this.fileLimit = { ...(this.fileLimit ?? {}), [f.path]: limit }; }
       }
-      outer: for (const h of entry.diff.hunks) {
+      outer: for (const h of hunks) {
         if (lines.length) lines.push({ sep: h.context || "⋯" });
         for (const l of h.lines) {
           if (!shown(l)) continue;
@@ -456,7 +632,8 @@ export class Understand {
       const inSel = sel && l.n >= sel.start && l.n <= sel.end;
       const jump = this.jumpLine && l.n === this.jumpLine;
       if (jump && jumpRow < 0) jumpRow = rows.length;
-      rows.push(h_flex().id(`al-${i}`).min_w_full().flex_none().pr(12).cursor_pointer()
+      // A long line wraps (its number and the change bar stay on its first row / full height).
+      rows.push(h_flex().id(`al-${i}`).w_full().flex_none().items_stretch().pr(12).cursor_pointer()
         .when(Boolean(inSel), (e) => e.bg(A(c.secondary, 0.08)))
         .when(!inSel && Boolean(jump), (e) => e.bg(c.w(0.05)))
         .when(!inSel, (e) => e.hover((s) => s.bg(c.w(0.025))))
@@ -469,7 +646,7 @@ export class Understand {
         })
         .child(div().w(3).flex_none().bg(inSel ? A(c.secondary, 0.7) : l.changed ? A(c.success, 0.45) : A(c.term, 0)))
         .child(div().w(40).flex_none().pr(12).text_right().text_color(A(c.fg3, 0.55)).child(String(l.n ?? "")))
-        .child(highlight(c, l.code)));
+        .child(highlight(c, l.code, false, true)));
       if (sel && l.n === sel.end) rows.push(this.selectionActions(c, sel));
     });
     // Rows are the scroll area's first children once the diff is loaded (no skeleton before them).
@@ -488,6 +665,11 @@ export class Understand {
           .hover((s) => s.bg(c.w(0.03)).text_color(c.fg2))
           .on_click((_e, cx) => { this.fileLimit = { ...(this.fileLimit ?? {}), [f.path]: limit + 300 }; cx.notify(); })
           .child(ic("chevron-down", 13)).child(`Show ${Math.min(300, total - shownCount)} more lines (${total - shownCount} left)`))))
+      .when(hidden > 0, (e) => e.child(h_flex().gap(8).items_center().px(14).py(8).border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)
+        .child(ic("info", 13))
+        .child(div().flex_1().min_w(0).child(`${hidden} more change${hidden === 1 ? "" : "s"} in this file ${hidden === 1 ? "isn't" : "aren't"} ${sc.name}'s`))
+        .child(div().id("lens-annot-all").flex_none().px(6).rounded(4).font_weight(500).text_color(c.fg2).cursor_pointer().hover((s) => s.text_color(c.fg))
+          .on_click(() => setShared("lens.understandScope", "all")).child("Show all changes"))))
       .when(!sel, (e) => e.child(h_flex().gap(8).items_center().px(14).py(8).border_t(1).border_color(c.lineSoft).text_size(12).text_color(c.fg3)
         .child(ic("mouse-pointer-click", 13)).child("Click a changed line to ask about it")));
   }
@@ -542,8 +724,9 @@ export class Understand {
 
   // ── Composer (explain target) ───────────────────────────────────────────────
 
-  composer(c, cx) {
+  composer(c, cx, sc = this.sc) {
     const busy = this.prep.ask > 0;
+    const mine = sc?.scope === "agent";
     return v_flex().flex_none().px(16).pb(14).pt(8).bg(c.bg)
       .child(v_flex().rounded(12).border(1).border_color(c.line).bg(c.surface)
         .child(h_flex().h(48).pl(8).pr(8).gap(10).items_center()
@@ -565,8 +748,9 @@ export class Understand {
             .border(1).border_color(c.lineSoft).font_weight(500).text_color(c.fg2).cursor_pointer()
             .hover((s) => s.border_color(c.line).bg(c.w(0.05)).text_color(c.fg))
             .on_click((_e, cx) => this.ask(q, cx)).child(q))))
-          .child(h_flex().ml_auto().flex_none().gap(6).items_center().text_size(11.5).tooltip("Answers are AI-generated from the uncommitted diff")
-            .child(ic("message-square-text", 12)).child("Uses this repo's diff"))));
+          .child(h_flex().id("lens-ask-scope").ml_auto().flex_none().gap(6).items_center().text_size(11.5)
+            .tooltip(mine ? `Answers are AI-generated. Claude gets ${sc.name}'s changes first and the other uncommitted changes after them, so you can ask about any of them` : "Answers are AI-generated from the uncommitted diff")
+            .child(ic("message-square-text", 12)).child(mine ? `Knows ${sc.name}'s changes and the rest` : "Uses this repo's diff"))));
   }
 }
 

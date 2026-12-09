@@ -5,6 +5,7 @@ import { activeContext } from "./ctx.js";
 import { findTranscript, readTranscript, forgetTranscript } from "./agentlog.js";
 import { findCodexLog, readCodexLog, forgetCodexLog } from "./codexlog.js";
 import { agentKind } from "./agents.js";
+import { rememberLog } from "./authored.js";
 import { age } from "./perf.js";
 
 // Agents whose own session log Agent Lens can read, and how.
@@ -118,6 +119,8 @@ export function refreshSession(cx, maxAge = 3000) {
       if (found && S.found?.file && found.file !== S.found.file) S.data = null;
       S.found = found;
       if (found) S.sure = true;
+      // Understand's "<name>'s changes" reads this log's edits, and earlier ones of the same agent.
+      if (found?.file) rememberLog(S.who, kind, found.file);
       if (!found) { S.reason = "no-transcript"; S.data = null; }
       else {
         let data = await log.read(found.file, ctx.on);

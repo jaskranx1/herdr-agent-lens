@@ -349,8 +349,32 @@ function runsOf(line) {
   return runs;
 }
 
-/** Figma's restrained highlighter: pink keywords, cyan calls, purple types, champagne literals. */
-export function highlight(c, code, dimmed = false) {
+// A wrapped line shows this much of itself (a minified file is one line of megabytes).
+const WRAP_MAX = 4000;
+// A wrapped line longer than this is cut into pieces where text may break: after spaces and after
+// "/", "?", "&", ",", ";", "=" or "(". It then flows on like prose; whole colored runs moved down a
+// row at once (a long string left "const url =" alone above it and its ";" alone below).
+// Pieces under 10 characters join the next one of their run: a page of long lines stays a few
+// thousand elements (Herdr gives a view's draw a time limit).
+const SPLIT_AT = 48;
+const PIECE = /\s+|[^\s/?&,;=(]+[/?&,;=(]*\s*|[/?&,;=(]+\s*/g;
+// A longer line (minified code, data) is one plain element that wraps inside: no colors, but cheap.
+const PLAIN_AT = 600;
+function pieces(text) {
+  const out = [];
+  for (const p of text.match(PIECE) ?? [text]) {
+    if (out.length && out[out.length - 1].length < 10) out[out.length - 1] += p;
+    else out.push(p);
+  }
+  return out;
+}
+
+/** Figma's restrained highlighter: pink keywords, cyan calls, purple types, champagne literals.
+ *  `wrap`: the line continues on the next row instead of running off the edge (diffs: the whole
+ *  change shows, nothing to scroll sideways). It breaks where a colored run ends (each run keeps
+ *  its trailing spaces) and, in a long line, inside runs too (SPLIT_AT); a piece longer than a row
+ *  wraps inside itself. The element fills the row's remaining width (`flex_1`). */
+export function highlight(c, code, dimmed = false, wrap = false) {
   const themeKey = c.fg + c.fg3 + c.champagne + c.pink + c.cyan + c.purple;
   if (RUNS_THEME !== themeKey) {
     RUNS_THEME = themeKey;
@@ -358,18 +382,25 @@ export function highlight(c, code, dimmed = false) {
     RUN_COLORS = { fg: c.fg, fg3: c.fg3, champagne: c.champagne, pink: c.fg2, cyan: c.fg, purple: c.fg, ident: A(c.fg, 0.88) };
   }
   const color = RUN_COLORS;
-  const line = code.length > 400 ? code.slice(0, 400) + "…" : code;
-  const out = runsOf(line).map(([text, key, italic]) => {
-    const el = div().flex_none().text_color(color[key]).child(text);
+  const max = wrap ? WRAP_MAX : 400;
+  const line = code.length > max ? code.slice(0, max) : code;
+  const runs = wrap && line.length > PLAIN_AT ? [[line, "ident", false]] : runsOf(line);
+  const parts = wrap && line.length > SPLIT_AT && line.length <= PLAIN_AT ? runs.flatMap(([text, key, italic]) => pieces(text).map((p) => [p, key, italic])) : runs;
+  const out = parts.map(([text, key, italic]) => {
+    // A piece longer than a row may shrink to it and wrap inside; the rest keep their width.
+    const el = (wrap && text.length > 24 ? div().min_w(0) : div().flex_none()).text_color(color[key]).child(text);
     return italic ? el.italic() : el;
   });
+  if (code.length > max) out.push(div().flex_none().text_color(c.fg3).child(wrap ? ` … ${(code.length - max).toLocaleString("en-US")} more characters` : "…"));
+  if (wrap) return h_flex().flex_1().min_w(0).flex_wrap().items_start().when(dimmed, (e) => e.opacity(0.6)).children(out);
   return h_flex().flex_none().whitespace_nowrap().when(dimmed, (e) => e.opacity(0.6)).children(out);
 }
 
-/** One diff/code row: gutter number, +/− sign, highlighted code. */
-export function lineRow(c, { n, sign = " ", code, lead = null, trail = null, numW = 40, selected = false, onClick = null, id = null }) {
+/** One diff/code row: gutter number, +/− sign, highlighted code. `wrap`: the row is as wide as
+ *  its list and a long line wraps inside it (see `highlight`). */
+export function lineRow(c, { n, sign = " ", code, lead = null, trail = null, numW = 40, selected = false, onClick = null, id = null, wrap = false }) {
   const add = sign === "+", del = sign === "-";
-  let row = h_flex().min_w_full().flex_none().pr(16).items_start()
+  let row = h_flex().when(wrap, (e) => e.w_full()).when(!wrap, (e) => e.min_w_full()).flex_none().pr(16).items_start()
     .when(add, (e) => e.bg(A(c.success, 0.11)).border_l(2).border_color(A(c.success, 0)))
     .when(del, (e) => e.bg(A(c.error, 0.14)).border_l(2).border_color(A(c.error, 0)))
     .when(!add && !del, (e) => e.border_l(2).border_color(A(c.term, 0)))
@@ -377,7 +408,7 @@ export function lineRow(c, { n, sign = " ", code, lead = null, trail = null, num
     .when(Boolean(lead), (e) => e.child(lead))
     .child(div().w(numW).flex_none().pr(12).text_right().text_color(add ? c.success : del ? c.error : A(c.fg3, 0.7)).child(n == null ? "" : String(n)))
     .child(div().w(16).flex_none().text_color(add ? c.success : del ? c.error : c.fg3).child(add ? "+" : del ? "−" : ""))
-    .child(highlight(c, code, del))
+    .child(highlight(c, code, del, wrap))
     .when(Boolean(trail), (e) => e.child(trail));
   if (onClick && id) row = row.id(id).cursor_pointer().hover((s) => s.bg(c.w(0.025))).on_click(onClick);
   return row;

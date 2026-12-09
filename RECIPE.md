@@ -194,11 +194,29 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   (`layout.select {stack: "workbench"}`), also in the palette as "Agent Lens: … mode".
 - Changes: `git status`/`git diff HEAD` of the shown tab's folder; split or unified; no review
   marks (the mark dropdown, Mark as reviewed, the Reviewed meter and the list's mark icons were removed
-  on 2026-11-30 at the person's request).
+  on 2026-11-30 at the person's request). Long lines wrap in both layouts and in Understand's code
+  (`highlight(…, wrap)`): nothing scrolls sideways, a line keeps its number on its first row and
+  both sides of a split row share its height. A line over 48 characters breaks where text may
+  (after spaces, `/ ? & , ; = (`), one over 600 is plain text (minified code), past 4,000 it says
+  how many characters are left out. Split pages count rows, not lines: a rewritten block shows its
+  removed and added lines side by side on the first page.
 - Understand: summary from git; "Explain these changes", code actions (Explain this code,
   function, line by line, why, what if removed, dependencies, example, edge cases), hunk notes,
   "Ask about changes" and file explanations run `claude -p` only on click, read-only
   (`--tools Read,Grep,Glob`, hooks off, no session saved), labelled AI-generated.
+- Understand is about the shown agent's own changes by default: "<name>'s changes · N | All
+  changes · M" (`lens.understandScope`). Its changes come from its session logs (`authored.js`,
+  one grep over the bytes added since the last look, big strings blanked on its machine): Claude
+  Code's Edit/MultiEdit/Write results (sub-agent logs too) and Codex's applied patches, split by
+  hunk where someone else changed the same file (a hunk with a line it wrote or removed is its).
+  A file one of its commands changed counts whole: it last changed while the command ran (its
+  folder, for a deleted, new or moved file) and the command names it, or a package manager ran
+  and it's a manifest or lock file ("By a command" on the file, with the command). Its earlier
+  logs (before a /clear) count while Herdr runs. Explain gets only its hunks; Ask gets them first,
+  then every other change, so any change can be asked about. Its files' other hunks: "N more
+  changes in this file aren't <name>'s · Show all changes". None of its own: an empty state with
+  "Show all N changes". An agent whose log isn't read (Gemini CLI), no log yet, or a log that
+  couldn't be read: every change, with a one-line note why.
 - Activity, Session and Details read the agent's Claude Code transcript
   (`~/.claude/projects/<folder>/<session>.jsonl`, found by the running session's ID: `hc get`
   gives the terminal's foreground pid, `~/.claude/sessions/<pid>.json` its `sessionId`, and one

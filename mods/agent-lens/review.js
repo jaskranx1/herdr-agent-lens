@@ -16,6 +16,25 @@ import { knownLeft } from "./merge.js";
 
 const ROWS_SHOWN = 200; // a page of diff lines; more on request (a whole big diff is too slow to draw at once)
 
+/** A hunk's lines that fit in `budget` rows. Side by side a removed line and the added one beside
+ *  it are one row, so a rewritten block shows both sides (cut by lines, its first page showed
+ *  only removals). `rows`: how many rows they take. */
+function pageOf(lines, budget, split) {
+  if (!split) { const out = lines.slice(0, budget); return { lines: out, rows: out.length }; }
+  const out = [];
+  let rows = 0, i = 0;
+  while (i < lines.length && rows < budget) {
+    if (lines[i].sign === " ") { out.push(lines[i++]); rows++; continue; }
+    const dels = [], adds = [];
+    while (i < lines.length && lines[i].sign === "-") dels.push(lines[i++]);
+    while (i < lines.length && lines[i].sign === "+") adds.push(lines[i++]);
+    const n = Math.min(Math.max(dels.length, adds.length), budget - rows);
+    out.push(...dels.slice(0, n), ...adds.slice(0, n));
+    rows += n;
+  }
+  return { lines: out, rows };
+}
+
 export function toneOf(c, name) {
   return { success: c.success, warning: c.warning, error: c.error, purple: c.purple, cyan: c.cyan, champagne: c.champagne }[name] ?? c.fg3;
 }
@@ -206,17 +225,18 @@ export class Review {
     else if (!entry.diff.hunks.length) body = div().p(20).text_size(13).text_color(c.fg3).child(f.status === "renamed" ? "Renamed without content changes." : "No text changes (mode or whitespace only).");
     else {
       const pageSize = this.pages?.[f.path] ?? ROWS_SHOWN;
-      let budget = pageSize;
+      let budget = pageSize, shown = 0;
       const blocks = [];
       if (wantSplit && !split) blocks.push(div().text_size(12).text_color(c.fg3).child(`${f.status === "added" ? "New file" : "Deleted file"}: shown as a single column.`));
       entry.diff.hunks.forEach((h, i) => {
         if (budget <= 0) return;
-        const lines = h.lines.slice(0, budget);
-        budget -= lines.length;
+        const { lines, rows } = pageOf(h.lines, budget, split);
+        budget -= rows;
+        shown += lines.length;
         blocks.push(this.hunk(c, d, f, h, i, lines, split));
       });
-      const total = entry.diff.total;
-      if (budget <= 0 && total > pageSize) blocks.push(button(c, "lens-show-all", "secondary", [ic("chevron-down", 13), `Show ${Math.min(300, total - pageSize)} more lines (${total - pageSize} left)`], (_e, cx) => { this.pages = { ...(this.pages ?? {}), [f.path]: pageSize + 300 }; cx.notify(); }));
+      const left = entry.diff.total - shown;
+      if (budget <= 0 && left > 0) blocks.push(button(c, "lens-show-all", "secondary", [ic("chevron-down", 13), `Show more (${left.toLocaleString("en-US")} line${left === 1 ? "" : "s"} left)`], (_e, cx) => { this.pages = { ...(this.pages ?? {}), [f.path]: pageSize + 300 }; cx.notify(); }));
       if (entry.diff.truncated) blocks.push(div().text_size(12).text_color(c.fg3).child("This diff is very large; only its first 3,000 lines are shown."));
       body = v_flex().gap(16).px(20).pt(16).pb(32).children(blocks);
     }
@@ -251,25 +271,31 @@ export class Review {
       .child(div().flex_none().child(`@@ −${h.oldStart},${oldLen} +${h.newStart},${newLen} @@`))
       .child(div().min_w(0).truncate().text_color(c.fg2).child(h.context))
       .when(Boolean(explain), (e) => e.child(explain));
+    // Long lines wrap (`highlight` wrap mode): the whole change shows in both layouts, with
+    // nothing to scroll sideways. A wrapped line keeps its number on its first row.
     let rows;
     if (split) {
       const cell = (row, side, border) => {
-        if (!row) return div().flex_1().min_w(0).bg(c.w(0.012)).when(border, (e) => e.border_l(1).border_color(c.lineSoft));
+        // The same padding as a filled side: flex gives both sides equal shares of what's left
+        // after padding and borders, so an empty side without it pulled the middle line over.
+        if (!row) return div().flex_1().min_w(0).pr(12).bg(c.w(0.012)).when(border, (e) => e.border_l(1).border_color(c.lineSoft));
         const changed = row.sign !== " ", removed = row.sign === "-";
         return h_flex().flex_1().min_w(0).pr(12).items_start()
           .when(border, (e) => e.border_l(1).border_color(c.lineSoft))
           .when(changed, (e) => e.bg(A(removed ? c.error : c.success, 0.06)))
           .child(div().w(36).flex_none().pr(10).text_right().text_color(A(c.fg3, 0.6)).child(String(side === "old" ? row.old : row.new)))
           .child(div().w(16).flex_none().text_color(removed ? c.error : c.success).child(changed ? (removed ? "−" : "+") : ""))
-          .child(div().min_w(0).overflow_hidden().child(highlight(c, row.code, removed)));
+          .child(highlight(c, row.code, removed, true));
       };
+      // Both sides of a row grow to the taller one (stretch), so their tints and the line
+      // between them run the whole height and the next row starts level on both sides.
       rows = v_flex().py(4).font_family(F.mono).text_size(11.5).line_height(1.75)
         .child(h_flex().pb(4).border_b(1).border_color(c.lineSoft).font_family(F.sans).text_size(11).font_weight(600).text_color(c.fg3)
           .child(div().flex_1().pl(12).child("Before")).child(div().flex_1().pl(12).border_l(1).border_color(c.lineSoft).child("After")))
-        .children(splitRows(lines).map((r) => h_flex().w_full().child(cell(r.left, "old", false)).child(cell(r.right, "new", true))));
+        .children(splitRows(lines).map((r) => h_flex().w_full().items_stretch().child(cell(r.left, "old", false)).child(cell(r.right, "new", true))));
     } else {
-      rows = v_flex().id(`hunk-u-${i}`).py(4).font_family(F.mono).text_size(11.5).line_height(1.75).overflow_x_scrollbar()
-        .children(lines.map((l) => lineRow(c, { n: l.sign === "-" ? l.old : l.new, sign: l.sign, code: l.code })));
+      rows = v_flex().id(`hunk-u-${i}`).py(4).font_family(F.mono).text_size(11.5).line_height(1.75)
+        .children(lines.map((l) => lineRow(c, { n: l.sign === "-" ? l.old : l.new, sign: l.sign, code: l.code, wrap: true })));
     }
     return v_flex().rounded(10).border(1).border_color(c.lineSoft).bg(c.term).overflow_hidden()
       .child(head).when(Boolean(noteRow), (e) => e.child(noteRow)).child(rows);
