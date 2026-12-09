@@ -13,7 +13,8 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   frame and cards `#14130f`, panels `#1a1814`, controls `#262420`, popover `#23221e`, selected row
   `#31302c`, borders `#2a2824` / `#34322e`; text `#f2efe8` / `#a8a49c` / `#8b8985`. Three accents, each
   with a job (`c.primary` / `c.secondary` / `c.tertiary` in `kit.js`): amber `#edb843` (primary;
-  `c.pink` is the same) only for tab underlines and the dots that need you (unexplained changes,
+  `c.pink` is the same) only for the chosen mode in the switchers (its dark
+  `accent_foreground`, `c.primaryFg`, on it) and the dots that need you (unexplained changes,
   an update ready); teal `#7fc4c9` (secondary) for selections and current items (current branch,
   your pull request, the highlighted command or pick, selected code lines, menu checks, the Git
   busy line); violet `#a99bd6` (tertiary) for AI and learning (the code question box, the learning
@@ -104,9 +105,16 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   blur what lies behind an element (Herdr's only blur, the layout's `window_blur`, shows the desktop
   through the whole window), so the page just showed through and read as broken. Popups open with
   `frame: "none"` so Herdr's frame doesn't cover them. Herdr's own menus keep Herdr's look.
-- **Tabs:** the mode bar (Build · Understand · Changes · Activity) and the panel head
-  (Agent · Files · Git, the first named after the mode) are underline tabs (`underlineTabs` in
-  `kit.js`): 13.5px labels, a 2px amber line under the chosen one.
+- **Tabs:** the mode bar (Terminal · Understand · Activity, Editor and Changes while open) and
+  the context panel's head (Agent · Files · Git) are the same segmented switcher
+  (`segmented(..., {track: true})` in `kit.js`): a round-ended track (4% white, hairline, 3px
+  inset) and the chosen one lifted off it in the primary color with its dark foreground
+  (`shadow_md`, a 1px light line along its top edge, 14px ends: the track's 18 less its inset),
+  13px labels, no icons. Marks on the chosen segment take its foreground (the Editor's unsaved
+  dot, Changes' ✕). In the agent window the mode bar has no line under it and
+  is laid out as a page bar: the chosen mode's name (14/500) and the branch chip on the left,
+  the switcher on the right ("Rich view", when the raw terminal shows, just before it). (`underlineTabs` is
+  unused now.)
 - **Focus:** the agent you are watching and the active tab are a raised surface with a hairline
   outline; no other marks.
 - **Radius:** keycaps 4, buttons and inputs 10, rows 12, cards and panels 16, chips full.
@@ -186,11 +194,29 @@ the agent's timeline (Activity), with a context panel that follows the mode. por
   (`layout.select {stack: "workbench"}`), also in the palette as "Agent Lens: … mode".
 - Changes: `git status`/`git diff HEAD` of the shown tab's folder; split or unified; no review
   marks (the mark dropdown, Mark as reviewed, the Reviewed meter and the list's mark icons were removed
-  on 2026-11-30 at the person's request).
+  on 2026-11-30 at the person's request). Long lines wrap in both layouts and in Understand's code
+  (`highlight(…, wrap)`): nothing scrolls sideways, a line keeps its number on its first row and
+  both sides of a split row share its height. A line over 48 characters breaks where text may
+  (after spaces, `/ ? & , ; = (`), one over 600 is plain text (minified code), past 4,000 it says
+  how many characters are left out. Split pages count rows, not lines: a rewritten block shows its
+  removed and added lines side by side on the first page.
 - Understand: summary from git; "Explain these changes", code actions (Explain this code,
   function, line by line, why, what if removed, dependencies, example, edge cases), hunk notes,
   "Ask about changes" and file explanations run `claude -p` only on click, read-only
   (`--tools Read,Grep,Glob`, hooks off, no session saved), labelled AI-generated.
+- Understand is about the shown agent's own changes by default: "<name>'s changes · N | All
+  changes · M" (`lens.understandScope`). Its changes come from its session logs (`authored.js`,
+  one grep over the bytes added since the last look, big strings blanked on its machine): Claude
+  Code's Edit/MultiEdit/Write results (sub-agent logs too) and Codex's applied patches, split by
+  hunk where someone else changed the same file (a hunk with a line it wrote or removed is its).
+  A file one of its commands changed counts whole: it last changed while the command ran (its
+  folder, for a deleted, new or moved file) and the command names it, or a package manager ran
+  and it's a manifest or lock file ("By a command" on the file, with the command). Its earlier
+  logs (before a /clear) count while Herdr runs. Explain gets only its hunks; Ask gets them first,
+  then every other change, so any change can be asked about. Its files' other hunks: "N more
+  changes in this file aren't <name>'s · Show all changes". None of its own: an empty state with
+  "Show all N changes". An agent whose log isn't read (Gemini CLI), no log yet, or a log that
+  couldn't be read: every change, with a one-line note why.
 - Activity, Session and Details read the agent's Claude Code transcript
   (`~/.claude/projects/<folder>/<session>.jsonl`, found by the running session's ID: `hc get`
   gives the terminal's foreground pid, `~/.claude/sessions/<pid>.json` its `sessionId`, and one
@@ -205,7 +231,10 @@ column [header, `work-body` row [`workbench-col` [modebar, `workbench-row` row [
 active) / live / understand / review / activity | `rail`]] | `panel` [panel-head, `panel-body` stack: intel /
 files / changes]]]). One mod, `agent-lens`, with `props.role`. `projects.js`, `crew.js` and
 `header.js` are restyled copies of the shipped `spaces`, `agents` and `tabs` mods (their logic
-unchanged). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
+unchanged, except: New project, in the office and the sidebar, is `ctx.js newProject`, which
+starts the space in the machine's home (`home()`, or `pwd` there through `exec {on}`), as a
+fresh terminal does: `space.new` with no folder starts in the focused terminal's folder, so it
+opened the project you were in again; and a top-bar tab click in the office opens the tab). Data: `git.js`, `store.js` (git), `agentlog.js`, `codexlog.js`, `session.js` (session
 logs), `agents.js` (per-agent settings and the screen reader),
 `ai.js` (headless Claude). Art: `art/brandmark.svg` (flat, one color). Fonts: Geist and JetBrains Mono ship with Herdr. Icons: Lucide (ISC) in `icons/`.
 
@@ -249,10 +278,16 @@ logs), `agents.js` (per-agent settings and the screen reader),
   (`DESK_LIGHT`: from 18 art px left of the workstation, under chair, desk and card); `LIGHTS`
   puts `lamp-light`, `lava-light` and `counter-light` under their pieces, before every piece.
   All still, in Lite mode too.
-- **Teams** (`zone()`): a sign row (40px: color square, name, which selects the project, machine
-  and branch shrinking first; then the agent count or, narrow, just the number, the most urgent
-  status dot, and + for a new agent; right-click opens Herdr's own space menu), then cells of
-  148 x 166: the workstation (128 x 112) and a name card (40px: logo, "Name · project", status).
+- **Teams** (`zone()`): a sign row (40px) holding one plate, no wider than the team: color
+  square, name (selects the project), machine and branch shrinking first, a divider, the most
+  urgent status dot with the agent count (narrow: just the number; none: "No agents", a lone "0"
+  read as a glitch), and + for a new agent; right-click opens Herdr's own space menu. Then cells
+  of 168 x 158: the workstation (128 x 112) and a name card, a plate the same width on every
+  desk (`CARD_W` 164 x 32), one line: logo, the name (up to 72px), then at the right the status
+  dot in its tone with quiet words (`CARD_WORDS`: "Working long" is "Long run" and "Command
+  failed" is "Failed" there; the tooltip and the window's head keep the full words). The
+  project is on the sign above and in the tooltip. A terminal's card: its name, "● Terminal";
+  a free desk's: "Free desk", "Start" (or "Away"). The cells are 168 wide so one line fits.
   Up to 4 desks a row (`maxCols`): the agents' seats (a gap is a free desk), then one desk per
   terminal (`terminalDesk`: a tab with no agent and a terminal pane, from `zonesNow`; lit desk,
   empty chair, terminal sign on the monitor; click `openTerminal`, right-click Herdr's tab menu),
@@ -345,8 +380,23 @@ logs), `agents.js` (per-agent settings and the screen reader),
 ## The agent window (`ctx.js` `openPopup`, `sheet.js`)
 
 - **What opens:** `openOverlay({kind: "window", key: "agent-lens.agent", width: 0.8, height:
-  0.9, layout})`, a column of the head (role `sheethead`, 60px), the mode bar (role `modebar`,
-  48px) and the body. The body follows the mode: Terminal shows the rich view (role `live`) or
+  0.9, frame: "none", layout})`, a column of the head (role `sheethead`, 64px), the mode bar
+  (role `modebar`, 48px) and the body.
+- **Its frame is Lens's** (`POP_FRAME` in ctx.js): Herdr's window frame has a fixed radius, so
+  the layout's root draws it: 20px corners, 1px `border`, shadow `lg`. Herdr doesn't clip
+  blocks to a rounded node (checked 2026-12-08: square block fills poke out of the curve), so
+  the head and the mode bar draw no fill in the window (the root's shows, rounded) and the body
+  sits in a column with 8px padding: its square corners stay inside the curve (6px put the
+  corner on the border's curve). The root's fill is the body's own color (the terminal and the
+  rich view: `background`; the other views: `canvas`; theme names), so that margin doesn't show:
+  one color, no box around the body (a border on it read as a box). Hairlines under the head
+  and the mode bar.
+- **The head** (sheet.js): the portrait (48px; an agent's logo, centered, when there's no
+  person), the name (15px, 500), the status as a pill in its tone (12% fill), then the project
+  as a chip (24px, hairline, its color square) and the program and machine in quiet 12px text;
+  the desk actions and ✕ on the right. A shell: its icon, "zsh · no agent in this tab" and the
+  branch chip. In the window a faint light line runs along the head's top edge (clear of the
+  corners) so the window lifts off the dim (its `lg` shadow barely shows on it). The body follows the mode: Terminal shows the rich view (role `live`) or
   the agent's real terminal (`{terminal: address}`: a picker is open, you asked for it, or it's a
   shell; `openTerminal` passes a terminal desk's address); Understand, Activity, Changes and the
   Editor show their role. Mods inside get
@@ -357,7 +407,13 @@ logs), `agents.js` (per-agent settings and the screen reader),
   `shared("lens.popup") = {gen}` tells every view (the office's Esc and Enter, the card rings).
   `syncPopup` (run with `syncBuild`) reopens it when Terminal flips between the rich view and the
   real terminal or the agent changes under a terminal. Another rich-view agent needs no reopen:
-  the rich view and the head follow the focused pane.
+  the rich view and the head follow the focused pane. What counts as "the agent" there is
+  `paneAgent()`: the agent in the tab's focused terminal pane, never the tab's other agent. A
+  shell or dev server (no agent) gets only Terminal, its real terminal: no rich view, and the
+  mode bar drops Understand and Activity (in the agent window it goes altogether, `popBar`: the
+  terminal takes its 48px and the head shows the branch chip, `modebar.js branchChip`; it comes
+  back with the Editor or Changes, whose tabs are the way back; `POP.key` includes it); `syncBuild` and `popBody` turn either into Terminal
+  when no agent is shown, and `openTerminal` opens on Terminal.
 - **Closing:** the head's ✕ closes by the window's own id (`closeSheet(props().overlay)`); Esc in
   the office and the classic view close it too. When Herdr closes it (its terminal ended, a
   layout switch, a newer one in its place) the head's `close()` calls `popupGone(gen)`, which
@@ -366,8 +422,13 @@ logs), `agents.js` (per-agent settings and the screen reader),
   head closes it (`closeIfDropped`), except right after `closePopup` already did.
 - **The dim behind it** (`openScrim`, sheet.js `Scrim`): Herdr dims only behind dialogs, and a
   dialog would take Esc from the agent's terminal and can't be dragged, so the dim is a window of
-  its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: 0}, frame: "none"}`, role `scrim`,
-  15% black. It opens only with a new agent window, just before it: Herdr puts the window opened
+  its own: `{kind: "window", width: 1, height: 1, at: {x: 0, y: scrimTop()}, frame: "none"}`, role
+  `scrim`, 60% black (Herdr has no backdrop blur: `window_blur` blurs only the desktop behind the
+  app's own window). It starts below the top bar (`scrimTop`: the layout's padding and the `tabs`
+  block, at the zoom; checked: a window there runs off the bottom, clipped), so the bar's tabs
+  still take clicks: in the office a tab click opens that tab in the agent window
+  (header.js -> office.js `openTab`: its agent, else its terminal), where a plain `tab.select`
+  showed nothing (the workbench is hidden). It opens only with a new agent window, just before it: Herdr puts the window opened
   later on top, and a window replaced under its key stays there (popups and dialogs show above
   both; checked 2026-12-07). A press on the dim closes the agent window (stopped, so Herdr doesn't
   drag the dim); the dim closes itself once `lens.popup` is cleared, or 2.5 s after it opened if
@@ -431,10 +492,18 @@ that machine). Composer: `settingRule`, `canSend`.
   other agents get the paths. Remote agents: files go beside them with `hc put`.
 - AI explanations run `claude -p` through `sh -c 'exec claude "$@" </dev/null'`: with stdin
   left open it waits for input until killed. Code panels draw 200 lines a page ("Show more").
-- **Drafts survive reloads:** Herdr restarts every view of the mod when one of its files is
-  saved (the chat blinks). The composer keeps its text and attachments in
-  `localStorage("lens.draft")` (written from the change handler without touching the input,
-  and when files are added or removed) and puts them back in `init`. Code that sets the text
+- **Drafts survive reloads and closing the window:** Herdr restarts every view of the mod when
+  one of its files is saved (the chat blinks), and every agent window's views are new ones. A
+  view's `localStorage` is its own (a store file per view: a new one for every window), so a
+  draft kept there was gone when the window opened again. `drafts.js` keeps every agent's text
+  and attachments in `shared("lens.drafts")` `{drafts, attach, at}` (persisted, every view
+  reads it) and in module scope between writes: `putDraft` from the change handler (without
+  touching the input) and when files are added or removed; the write to shared waits for 0.6 s
+  without typing (a timer in `init`: a `setShared` redraws every mod) or the view closing
+  (`close`). `init` reads them back (an old `localStorage("lens.draft")` only when none are
+  kept). Switching agents saves nothing for the one before (every change was kept as typed; a
+  box that's behind, in another view, would wipe it); a box shown takes a newer draft another
+  view kept (`seenAt`), unless it's being typed in. Code that sets the text
   itself (`set_value`: clearing after Send, a pasted path, a picked command) saves the draft
   too, since `set_value` doesn't fire `change`; otherwise a sent message came back on the next
   reload. A quick-action fill

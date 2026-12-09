@@ -19,6 +19,7 @@ import { dur } from "./activity.js";
 import * as ai from "./ai.js";
 import { setRichSelection, richSelection, copyText, wasCopied } from "./clip.js";
 import { settingRule, canSend } from "./visibility.js";
+import { loadDrafts, keptDraft, putDraft, flushDrafts } from "./drafts.js";
 
 export const QUICK_ACTIONS = [
   { id: "review", label: "Review latest changes", icon: "list-checks", prompt: "Review the latest changes for correctness, error handling and test gaps." },
@@ -86,19 +87,21 @@ export class Live {
     this.slashHits = null;
     this.attach = {}; // address -> files attached to the next message: [{ path, name, image }]
     this.pending = []; // messages sent from here that the agent's log doesn't show yet (pendingBubbles)
-    // Each agent has its own draft: the box holds the shown agent's (`draftFor`), the others wait
-    // in `drafts` (address -> text). One shared draft used to follow you to every other session.
-    // Drafts outlive a reload of the mod (Herdr restarts every view when a file of it is saved):
-    // they and the attachments are kept in localStorage and put back here.
-    this.drafts = {};
+    // Each agent has its own draft: the box holds the shown agent's (`draftFor`), the others are
+    // kept in drafts.js (address -> text and files). One shared draft used to follow you to every
+    // other session. Drafts outlive closing the agent window, a reload of the mod and a restart:
+    // drafts.js keeps them in shared state (this view's localStorage is new with every window).
     this.draftFor = null;
     this.legacyDraft = null;
+    let legacy = null;
     try {
       const saved = JSON.parse(localStorage.getItem("lens.draft") ?? "null");
-      if (saved?.drafts && typeof saved.drafts === "object") this.drafts = { ...saved.drafts };
+      if (saved?.drafts && typeof saved.drafts === "object") legacy = saved; // kept here before: read once
       else if (typeof saved?.text === "string" && saved.text) this.legacyDraft = saved.text; // one draft from before: the first agent shown gets it
-      if (saved?.attach && typeof saved.attach === "object") this.attach = saved.attach;
     } catch {}
+    const kept = loadDrafts(legacy);
+    this.attach = kept.attach;
+    this.seenAt = kept.at; // the newest kept drafts this view has (render takes newer ones from other views)
     // Cmd+V of an image or copied files into the text box: the box gets no text, so it says so here.
     this.input.on("paste_other", (_e, cx) => this.paste(cx, false));
     this.overrides = {}; // address -> { model|effort|mode: { id, label, at, was } } set from here, until the log shows it
@@ -126,6 +129,8 @@ export class Live {
     this.atEnd = true;
     this.count = 0;
     if (checking()) return;
+    // Kept drafts go to shared state once the typing pauses for 0.6 s (a write redraws every mod).
+    cx.timer.every(500, () => flushDrafts(600));
     this.choice = {}; // tab -> the pane the person picked to watch
     // After a reload of the mod: the conversation as it was, drawn at once (the read below updates it).
     try { const j = localStorage.getItem("lens.session"); if (j) restoreSnapshot(j); } catch {}
@@ -262,7 +267,7 @@ export class Live {
       if (r.code !== 0) {
         // Back to its own agent's draft (you may be looking at another agent by now).
         if (!this.textFor(v.address)) this.setTextFor(v.address, text);
-        if (files.length && !this.attach[v.address]?.length) this.attach[v.address] = files;
+        if (files.length && !this.attach[v.address]?.length) { this.attach[v.address] = files; this.persist(v.address); }
         // What went wrong and what to do, in words (hc's own text only as the last resort).
         const h = humanizeHc(r, "send the message", { agent: v.agent?.program?.name });
         notify({ title: h.title, body: h.body, level: "error" });
@@ -372,15 +377,14 @@ export class Live {
 
   /** An agent's draft text: what's in the box for the agent it shows, else what was kept for it. */
   textFor(address) {
-    return address && address === this.draftFor ? this.input.value() : this.drafts[address] ?? "";
+    return address && address === this.draftFor ? this.input.value() : keptDraft(address).text;
   }
 
   /** Sets an agent's draft: in the box when that agent is shown, else kept for it. */
   setTextFor(address, text) {
     if (!address) return;
     if (address === this.draftFor) { this.input.set_value(text); this.keepDraft(text); return; }
-    if (text) this.drafts[address] = text; else delete this.drafts[address];
-    this.keepDraft();
+    this.persist(address, text);
   }
 
   /** Shows `address`'s draft in the box; the agent shown before keeps its own. Call from a task,
@@ -388,27 +392,37 @@ export class Live {
   switchDraft(address) {
     if (!address || address === this.draftFor) return;
     const prev = this.draftFor, now = this.input.value();
-    let next = this.drafts[address] ?? "";
-    if (prev) { if (now) this.drafts[prev] = now; else delete this.drafts[prev]; }
+    const kept = keptDraft(address);
+    let next = kept.text;
+    // The agent shown before keeps its draft: every change was kept as it was typed (keepDraft),
+    // so nothing is saved for it here (a box that's behind, in another view, would wipe it).
     // The first agent after a reload: text typed before it was known, or the one old shared draft.
-    else if (now) next = next || now;
-    else if (this.legacyDraft) next = next || this.legacyDraft;
+    if (!prev && now) next = next || now;
+    else if (!prev && this.legacyDraft) next = next || this.legacyDraft;
     this.legacyDraft = null;
-    delete this.drafts[address];
+    if (kept.attach?.length) this.attach[address] = kept.attach;
+    this.seenAt = Math.max(this.seenAt ?? 0, loadDrafts().at);
     this.draftFor = address;
     if (next !== now) this.input.set_value(next);
     this.keepDraft(next);
   }
 
-  /** Saves every agent's draft (text and attachments) so a reload doesn't lose them. Never touches the input. */
+  /** Keeps the shown agent's draft (text and attachments) as it is typed, so closing the window,
+   *  a reload or a restart doesn't lose it. Never touches the input. */
   keepDraft(text = this.input.value()) {
-    const drafts = { ...this.drafts };
-    if (this.draftFor) { if (text) drafts[this.draftFor] = text; else delete drafts[this.draftFor]; }
-    for (const a of Object.keys(drafts)) if (!drafts[a]) delete drafts[a];
-    const key = JSON.stringify({ drafts, attach: this.attach });
-    if (key === this.draftKey) return;
-    this.draftKey = key;
-    try { localStorage.setItem("lens.draft", key); } catch {}
+    if (this.draftFor) this.persist(this.draftFor, text);
+  }
+
+  /** Keeps one agent's draft: `text`, else what's kept for it; its attachments from here. */
+  persist(address, text = address === this.draftFor ? this.input.value() : keptDraft(address).text) {
+    if (!address) return;
+    const at = putDraft(address, text, this.attach[address] ?? null); // written to shared once typing pauses (init's timer)
+    if (at) this.seenAt = at;
+  }
+
+  /** The window or the mod closing: the drafts are written now, not after the pause. */
+  async close() {
+    flushDrafts();
   }
 
   /** Enter in the message box: a half-typed command picks the highlighted suggestion first. */
@@ -586,6 +600,18 @@ export class Live {
       const to = v.address;
       this.draftSwitch = to;
       cx.timer.after(16, () => { try { if (this.draftSwitch === to) { this.draftSwitch = null; this.switchDraft(to); } } catch {} });
+    } else if (shown && v.address && v.address === this.draftFor && !this.typing && !this.draftSync) {
+      // Another view kept a newer draft (the classic view and the agent window both show this
+      // agent): this box takes it, unless it's being typed in here.
+      const k = loadDrafts();
+      if (k.at > (this.seenAt ?? 0)) {
+        this.seenAt = k.at;
+        const text = k.drafts[v.address] ?? "";
+        if (text !== this.input.value()) {
+          this.draftSync = true;
+          cx.timer.after(16, () => { this.draftSync = false; try { if (!this.typing && this.draftFor === v.address) this.input.set_value(text); } catch {} });
+        }
+      }
     }
     const focusKey = `${ctx.tab?.id}:${v.pane?.pane}`;
     // Beside the office, opening an agent leaves the keyboard in the office (Esc there closes the

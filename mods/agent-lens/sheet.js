@@ -1,18 +1,23 @@
 // The agent window's head, over the office (ctx.js openPopup: its title bar, the window is dragged
-// by it). Who the agent is: the developer's portrait and name. How it's doing: the same face and
-// words as at their desk (office.js faceOf). Where: the project, its machine and the agent. Then
-// the desk menu's actions as buttons, and ✕ (Esc in the office) back to the whole office.
+// by it). Who the agent is: the developer's portrait (on a backdrop in the project's color) and
+// name. How it's doing: the same face and words as at their desk (office.js faceOf), as a dot on
+// the portrait's corner and a pill. Where: "project • program" (and its machine) in quiet text. Then the desk menu's
+// actions as buttons, and ✕ (Esc in the office) back to the whole office.
 
 import { div, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { checking, shared, closeOverlay } from "herdr";
 import { C, A, ROOT, ic, dot, agentGlyph, stop, iconButton } from "./kit.js";
-import { activeContext, officeShown, closeSheet, notePopup, popupGone, popupJustClosed, popupOpen, noteScrim } from "./ctx.js";
+import { activeContext, paneAgent, officeShown, closeSheet, notePopup, popupGone, popupJustClosed, popupOpen, noteScrim } from "./ctx.js";
 import { personOf } from "./store.js";
 import { MARK } from "./projects.js";
 import { TONES, faceOf, noteStatuses, zoneOf, zoneName, stopAgent, restartAgent, renameAgent, closeAgent } from "./office.js";
 import { canStop, canRestart } from "./visibility.js";
 import { isClaude } from "./agentlog.js";
+import { branchChip } from "./modebar.js";
+
+/** The portrait's backdrop for a project with no color of its own (Home): the office's lavender. */
+const PORTRAIT_BACK = "#b49cff";
 
 /** An action button that can be off: dimmed, its tooltip saying why. */
 function action(c, id, icon, label, why, off, onClick) {
@@ -54,16 +59,22 @@ export class SheetHead {
     if (this.closeIfDropped(cx)) return div().size_full();
     if (!checking() && !officeShown()) return div().size_full();
     const ctx = activeContext();
-    const a = ctx.agent;
+    const a = paneAgent(ctx); // the shown terminal's agent: none for a shell
     const close = iconButton(c, "sheet-close", "x", () => this.closeWindow(), { label: "Close: back to the whole office (Esc in the office)", size: 30, iconSize: 16 });
-    // Presses on the head's empty parts drag the window (its buttons stop theirs).
-    const shell = (kids) => h_flex().id("sheet-head").size_full().pl(14).pr(10).gap(12).items_center()
-      .bg(c.side).border_b(1).border_color(c.lineSoft).children(kids);
+    // Presses on the head's empty parts drag the window (its buttons stop theirs). In the window
+    // it has no fill: the window's own rounded one shows, one color with the body (ctx.js popLayout);
+    // a faint light line along its top edge (clear of the 20px corners) lifts it off the dim.
+    const shell = (kids) => h_flex().id("sheet-head").relative().size_full().pl(16).pr(12).gap(12).items_center()
+      .when(!this.popup, (e) => e.bg(c.side)).border_b(1).border_color(c.lineSoft)
+      .when(Boolean(this.popup), (e) => e.child(div().absolute().top(0).left(20).right(20).h(1).bg(c.w(0.09))))
+      .children(kids);
     if (!a) {
       return shell([
         div().size(40).flex_none().rounded(10).bg(c.w(0.04)).flex().items_center().justify_center().child(ic("square-terminal", 18, c.fg3)),
         div().flex_1().min_w(0).truncate().text_size(13).text_color(c.fg3)
           .child(ctx.pane?.program?.name ? `${ctx.pane.program.name} · no agent in this tab` : "No agent in this tab"),
+        // No mode bar over a plain terminal (ctx.js popBar): its branch shows here instead.
+        ...(ctx.branch ? [branchChip(c, ctx.branch)] : []),
         close,
       ]);
     }
@@ -77,25 +88,43 @@ export class SheetHead {
     const tone = TONES(c)[f.tone] ?? c.fg3;
     const name = p?.name ?? a.program?.name ?? "Agent";
 
-    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each).
-    const face = div().id("sheet-portrait").size(48).flex_none().rounded(12).overflow_hidden().bg(c.w(0.05))
-      .flex().items_end().justify_center()
+    // The person, head and shoulders (office/portrait-*.png: 24×24 art pixels at 2 px each), in a
+    // round avatar on a backdrop in the project's color (lavender for Home, which has none) so they
+    // stand off the dark head; the picture itself is cut to the circle (a div's overflow_hidden
+    // clips square). How they're doing: a status dot on the circle's bottom-right edge, ringed in
+    // the head's own color so it reads as cut out of it.
+    const back = color ? fill : PORTRAIT_BACK;
+    const tile = div().size(48).rounded_full().bg(A(back, 0.45))
+      .border(1).border_color(A(back, 0.6))
+      .flex().justify_center().when(Boolean(p), (e) => e.items_end()).when(!p, (e) => e.items_center()) // a portrait stands on the edge; a logo sits centered
+      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none().rounded_full() : agentGlyph(c, a.program, 20));
+    const badge = div().id("sheet-portrait-status").absolute().right(-2).bottom(-2).size(16).rounded_full()
+      .bg(tone).border(3).border_color(this.popup ? c.term : c.side);
+    const face = div().id("sheet-portrait").relative().size(48).flex_none()
       .tooltip(`${name}: ${f.label}. ${f.detail}`)
-      .child(p ? image(`${ROOT}/office/portrait-${p.look}-${f.face}.png`).w(48).h(48).flex_none() : agentGlyph(c, a.program, 20));
+      .child(tile).child(badge);
 
-    const who = v_flex().flex_1().min_w(0).gap(4)
-      .child(h_flex().min_w(0).gap(10).items_center()
-        .child(div().flex_none().max_w(160).truncate().text_size(14).font_weight(500).text_color(c.fg).child(name))
-        .child(h_flex().id("sheet-status").min_w(0).gap(6).items_center().text_size(13).text_color(tone)
-          .tooltip(f.detail)
-          .child(dot(tone))
-          .child(div().truncate().child(f.label))))
-      .child(h_flex().min_w(0).gap(6).items_center().text_size(12).text_color(c.fg3)
-        .child(div().size(8).flex_none().rounded(2).bg(fill))
-        .child(div().flex_none().max_w(140).truncate().child(zoneName(zone) || "No project"))
-        .when(Boolean(zone?.machine), (e) => e.child(div().flex_none().text_color(A(c.fg3, 0.6)).child("·")).child(h_flex().flex_none().gap(4).items_center().child(ic("server", 11, c.fg3)).child(zone.machine)))
-        .child(div().flex_none().text_color(A(c.fg3, 0.6)).child("·"))
-        .child(h_flex().min_w(0).gap(6).items_center().child(agentGlyph(c, a.program, 12, c.fg3)).child(div().truncate().child(a.program?.name ?? "Agent"))));
+    // Who and how: the name, then how they're doing as a pill in its tone.
+    const status = h_flex().id("sheet-status").flex_shrink(1).min_w(0).h(22).px(8).gap(6).items_center().rounded(11)
+      .bg(A(tone, 0.12)).text_size(12).text_color(tone)
+      .tooltip(f.detail)
+      .child(dot(tone))
+      .child(div().truncate().child(f.label));
+    // Where: one quiet line, "project • program", then the machine for a remote project.
+    const project = zoneName(zone) || "No project";
+    const sep = () => div().flex_none().text_color(A(c.fg3, 0.6)).child("•");
+    const who = v_flex().flex_1().min_w(0).gap(6)
+      .child(h_flex().min_w(0).gap(8).items_center()
+        .child(div().flex_none().max_w(200).truncate().text_size(15).font_weight(500).text_color(c.fg).child(name))
+        .child(status))
+      .child(h_flex().min_w(0).gap(6).items_center().text_size(12.5).text_color(c.fg3)
+        .child(div().id("sheet-project").min_w(0).max_w(200).truncate().text_color(c.fg2)
+          .tooltip(zone?.machine ? `Project: ${project}, on ${zone.machine}` : `Project: ${project}`)
+          .child(project))
+        .child(sep())
+        .child(agentGlyph(c, a.program, 12, c.fg3))
+        .child(div().flex_none().whitespace_nowrap().child(a.program?.name ?? "Agent"))
+        .when(Boolean(zone?.machine), (e) => e.child(sep()).child(h_flex().flex_none().gap(4).items_center().child(ic("server", 11, c.fg3)).child(zone.machine))));
 
     // The desk menu's actions (office.js), each with its rule and reason (visibility.js).
     const st = canStop(a);
@@ -114,7 +143,7 @@ export class SheetHead {
 }
 
 /** The dim behind the agent window (ctx.js openScrim): a frameless window as big as Herdr's,
- *  15% black, under the agent window. A press on it closes the agent window (stopped, so Herdr
+ *  60% black, under the agent window (no blur: Herdr can't blur what's under an overlay). A press on it closes the agent window (stopped, so Herdr
  *  doesn't drag the dim); it closes itself once no agent window is open. */
 export class Scrim {
   init(p, cx) {
@@ -141,7 +170,7 @@ export class Scrim {
       else if (this.seen) cx.timer.after(0, () => this.go());
     }
     const press = (_e, cx) => { cx.stop_propagation(); if (popupOpen()) closeSheet(); else this.go(); };
-    return div().id("lens-scrim").size_full().bg(A("#000000", 0.15))
+    return div().id("lens-scrim").size_full().bg(A("#000000", 0.6))
       .on_mouse_down("left", press)
       .on_mouse_down("right", (_e, cx) => cx.stop_propagation());
   }

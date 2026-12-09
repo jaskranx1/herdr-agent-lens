@@ -207,8 +207,10 @@ ${hunkText}
 \`\`\``;
 }
 
-export function questionPrompt(question, diff, level, file) {
-  return `${LEVEL[level] ?? LEVEL.intermediate}
+/** `who`: the person is studying one agent's changes; `diff` holds those and `others` the rest of
+ *  the uncommitted changes, so a question about any of them can be answered. */
+export function questionPrompt(question, diff, level, file, { who = null, others = null } = {}) {
+  if (!who) return `${LEVEL[level] ?? LEVEL.intermediate}
 
 Answer this question about the current uncommitted changes${file ? ` (the person is looking at ${file})` : ""}: ${question}
 
@@ -216,4 +218,17 @@ Answer only from the diff and the repository (you may read files). If the answer
 
 DIFF:
 ${diff}`;
+  return `${LEVEL[level] ?? LEVEL.intermediate}
+
+Answer this question about the current uncommitted changes${file ? ` (the person is looking at ${file})` : ""}: ${question}
+
+The person is studying the changes ${who} made, so those come first below. The repository's other uncommitted changes (made by someone or something else) follow them: if the question is about those, answer from them. When it matters, say whose change you're describing.
+
+Answer only from the diffs and the repository (you may read files). If the answer can't be known from them, say so.
+
+CHANGES ${who.toUpperCase()} MADE:
+${diff || "(none)"}
+
+OTHER UNCOMMITTED CHANGES:
+${others || "(none)"}`;
 }

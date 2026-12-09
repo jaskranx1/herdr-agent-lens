@@ -4,7 +4,7 @@
 import { div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { run, layout, window, machines, shared, setShared, keys, openOverlay, updates, notify } from "herdr";
-import { C, A, F, ic, art, kbd, dot, iconButton, segmented, underlineTabs, stop, find, mac } from "./kit.js";
+import { C, A, F, ic, art, kbd, dot, iconButton, segmented, stop, find, mac } from "./kit.js";
 import { mode, panelChild, showPanel, hidePanel, setView } from "./ctx.js";
 import { lite, liteSetting, setLite } from "./perf.js";
 
@@ -163,12 +163,13 @@ const TITLES = { build: "Agent", understand: "Learn", review: "Review", activity
 export function panelHead() {
   const c = C();
   const child = panelChild();
-  // Underline tabs like the design's Activity · Trace · Config; the first is named after the mode.
-  return h_flex().size_full().bg(c.side).rounded_t(15).border_b(1).border_color(c.lineSoft).pl(20).pr(8).gap(10).items_end()
-    .child(div().flex_1().min_w(0).child(underlineTabs(c, "lens-panel-tabs", [
+  // The same segmented switcher as the mode bar's (a track, the chosen one in the primary color);
+  // the first is named after the mode.
+  return h_flex().size_full().bg(c.side).rounded_t(15).pl(16).pr(8).gap(10).items_center()
+    .child(h_flex().flex_1().min_w(0).items_center().child(segmented(c, "lens-panel-tabs", [
       { id: "intel", label: TITLES[mode()] ?? "Agent" },
       { id: "files", label: "Files" },
       { id: "changes", label: "Git" },
-    ], child, (id) => showPanel(id), { height: 48, gap: 24 })))
+    ], child, (id) => showPanel(id), { fill: false, track: true })))
     .child(div().h_full().flex().items_center().child(iconButton(c, "lens-panel-close", "x", () => hidePanel(), { label: "Hide context panel" })));
 }

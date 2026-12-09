@@ -1,6 +1,6 @@
 // Where the person is working now: the shown space and tab, its agent and folder.
 
-import { spaces, panes, agents, layout, run, shared, setShared, hc, window, openOverlay, closeOverlay } from "herdr";
+import { spaces, panes, agents, layout, run, shared, setShared, hc, exec, home, settings, checking, window, openOverlay, closeOverlay } from "herdr";
 import { agentKind, panelOpen as agentPanelOpen } from "./agents.js";
 import { find } from "./kit.js";
 import { sheetOpen } from "./visibility.js";
@@ -43,6 +43,16 @@ export const isBuild = (m = mode()) => m === "build" || m === "live";
 
 /** The tab's focused terminal pane (else its first one). */
 const focusedTerminal = (ctx) => ctx.panes.find((p) => p.focused && p.terminal) ?? ctx.panes.find((p) => p.terminal) ?? null;
+
+/** The agent running in the tab's focused terminal (else its first one), if one does: what
+ *  Terminal shows the rich view of, and what Understand and Activity are about. A shell or a dev
+ *  server has none, even in a tab where an agent runs in another pane. */
+export function paneAgent(ctx = activeContext()) {
+  const p = focusedTerminal(ctx);
+  return p ? ctx.agents.find((x) => x.pane === p.pane) ?? null : null;
+}
+/** Understand and Activity are about an agent: with none in the shown terminal, Terminal. */
+const agentOnly = (m) => m === "understand" || m === "activity";
 
 /** What Build shows: the rich view (live.js) when the focused pane runs an agent (Claude Code,
  *  Codex or any other), the real terminal for everything else (a shell, a dev server). */
@@ -97,8 +107,10 @@ export function syncBuild(cx) {
   const now = mode();
   // The agent window follows too (after this frame: it may open again, not while drawing).
   if (POP && officeShown()) cx.timer.after(0, () => { try { syncPopup(); } catch {} });
-  if (!isBuild(now)) return;
   const ctx = activeContext();
+  // Understand or Activity with no agent in the shown terminal (a shell): back to Terminal.
+  const solo = agentOnly(now) && !checking() && !paneAgent(ctx);
+  if (!isBuild(now) && !solo) return;
   const want = buildChild(ctx);
   if (now === want) { switching = null; return; }
   if (switching?.want === want && Date.now() - switching.at < 1500) return;
@@ -106,6 +118,7 @@ export function syncBuild(cx) {
   const pane = focusedTerminal(ctx)?.pane ?? null;
   cx.spawn(async () => {
     run("layout.select", { stack: "workbench", child: want });
+    if (solo) setShared("lens.mode", "build");
     // The real terminal takes the keyboard (the rich view's composer had it). In the office the
     // agent window shows it instead (syncPopup, above).
     if (!officeShown() && want === "build" && pane) run("pane.focus", { pane });
@@ -234,16 +247,23 @@ let CLOSED_AT = 0; // when closePopup last closed a window by its id
 export const popupOpen = () => Boolean(shared("lens.popup"));
 
 // The dim behind the window. Herdr dims only behind dialogs, so it's a window of its own: as big
-// as Herdr's, no frame, 15% black (sheet.js Scrim), opened just before the agent window so it
+// as Herdr's, no frame, 60% black (sheet.js Scrim), opened just before the agent window so it
 // sits under it. A press on it closes the agent window; it closes itself once none is open.
 const SCRIMS = new Set(); // ids of the open dims (each says so from its init, and when it goes)
 export function noteScrim(id, open) {
   if (open) SCRIMS.add(id);
   else SCRIMS.delete(id);
 }
+// It starts below the tab bar (the layout's padding and the `tabs` block, at the app's zoom), so
+// a tab there can still be clicked: it opens in the agent window (header.js, office.js openTab).
+function scrimTop() {
+  const root = layout(), bar = find(root, "tabs");
+  if (!bar || bar.hidden) return 0;
+  return ((root?.padding ?? 8) + (bar.size?.px ?? 44)) * (settings()?.zoom || 1);
+}
 function openScrim() {
   if (SCRIMS.size) return;
-  const id = openOverlay({ kind: "window", width: 1, height: 1, at: { x: 0, y: 0 }, frame: "none", mod: "agent-lens", props: { role: "scrim" } });
+  const id = openOverlay({ kind: "window", width: 1, height: 1, at: { x: 0, y: scrimTop() }, frame: "none", mod: "agent-lens", props: { role: "scrim" } });
   if (id) SCRIMS.add(id);
 }
 
@@ -252,9 +272,11 @@ function openScrim() {
  *  before the focus has moved to it. `rich`: an agent is starting, show its rich view. */
 function popBody(m, a = null, rich = false, terminal = null) {
   if (terminal) return { id: "pop-build", type: "block", background: "background", content: { terminal } };
+  // No agent in the shown terminal: only Terminal (its real terminal; no rich view).
+  if (agentOnly(m) && !a && !paneAgent()) m = "build";
   if (m === "build" || m === "live") {
     const ctx = activeContext();
-    const agent = a ?? ctx.agent;
+    const agent = a ?? paneAgent(ctx);
     const address = agent?.address ?? focusedTerminal(ctx)?.terminal ?? null;
     const raw = !rich && (agent ? RAW.has(agent.address) : buildChild(ctx) === "build");
     if (raw && address) return { id: "pop-build", type: "block", background: "background", content: { terminal: address } };
@@ -263,22 +285,42 @@ function popBody(m, a = null, rich = false, terminal = null) {
   return { id: `pop-${m}`, type: "block", background: "canvas", content: { mod: "agent-lens", props: { role: m, popup: true } } };
 }
 
-function popLayout(body, gen) {
-  return { type: "column", children: [
-    { id: "pop-head", type: "block", size: { px: 60 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
-    { id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } },
-    { ...body, size: { weight: 1 } },
+/** Whether the window shows the mode bar: not for a terminal with no agent in it (a shell): its
+ *  only tab would be Terminal, so the terminal takes the room (the head names it and its branch).
+ *  The Editor and Changes keep it (their tabs are the way back). `terminal`: openTerminal's. */
+function popBar(m, a = null, terminal = null) {
+  if (m === "review" || m === "editor" || shared("lens.editor")?.count) return true;
+  if (terminal) return false;
+  return Boolean(a ?? paneAgent());
+}
+
+/** The window's frame, drawn here (`frame: "none"`): Herdr's frame has a fixed radius. Herdr
+ *  doesn't clip blocks to a rounded node, so the head and the mode bar draw no fill of their own
+ *  (the root's shows, rounded) and the body sits 8px in on every side: its square corners stay
+ *  inside the 20px curve and clear of the 1px border (a 6px margin put the corner on the
+ *  border's curve). The whole window takes the body's own color (the terminal and the rich
+ *  view: `background`; Understand, Activity, Changes, the Editor: `canvas`), so that margin
+ *  doesn't show: no box, the body reads edge to edge. Theme names, so it follows the theme. */
+const POP_FRAME = { radius: 20, border: { width: 1, color: "border" }, shadow: "lg" };
+
+function popLayout(body, gen, bar = true) {
+  const fill = body.content?.terminal || body.content?.props?.role === "live" ? "background" : "canvas";
+  return { type: "column", ...POP_FRAME, background: fill, children: [
+    { id: "pop-head", type: "block", size: { px: 64 }, content: { mod: "agent-lens", props: { role: "sheethead", popup: gen } } },
+    ...(bar ? [{ id: "pop-modebar", type: "block", size: { px: 48 }, content: { mod: "agent-lens", props: { role: "modebar", popup: gen } } }] : []),
+    { id: "pop-frame", type: "column", size: { weight: 1 }, padding: 8, children: [{ ...body, size: { weight: 1 } }] },
   ] };
 }
 
 /** Opens the agent window on view `m` (or shows `m` in it). */
 export function openPopup(m = mode(), a = null, { rich = false, terminal = null } = {}) {
   const body = popBody(m, a, rich, terminal);
-  const key = JSON.stringify(body.content);
+  const bar = popBar(m, a, terminal);
+  const key = JSON.stringify([body.content, bar]);
   if (POP && POP.key === key && popupOpen()) return;
   const gen = Math.max(POP?.gen ?? 0, shared("lens.popup")?.gen ?? 0) + 1;
   if (!(POP && popupOpen())) openScrim(); // a new window (not another view in the open one)
-  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, layout: popLayout(body, gen) });
+  const id = openOverlay({ kind: "window", key: POP_KEY, ...POP_SIZE, frame: "none", layout: popLayout(body, gen, bar) });
   POP = { gen, key, id };
   setShared("lens.popup", { gen });
 }
@@ -287,7 +329,21 @@ export function openPopup(m = mode(), a = null, { rich = false, terminal = null 
  *  { pane, terminal }. */
 export function openTerminal(t) {
   run("pane.focus", { pane: t.pane });
+  // A terminal has only Terminal (no agent to understand): the window opens on it.
+  if (!isBuild(mode())) { run("layout.select", { stack: "workbench", child: "build" }); setShared("lens.mode", "build"); }
   openPopup("build", null, { terminal: t.terminal });
+}
+
+/** New project: a new space whose terminals start in the home folder (of the shown project's
+ *  machine), as a fresh terminal does. space.new without a folder would start them in the
+ *  focused terminal's folder: the project you were in, again. */
+export function newProject(cx, machine = activeContext().on ?? null) {
+  if (!machine) { run("space.new", { machine: "", folder: home() }); return; }
+  cx.spawn(async () => {
+    let folder = null;
+    try { const r = await exec("pwd", [], { on: machine, timeout: 8000 }); if (r.code === 0) folder = r.stdout.trim() || null; } catch {}
+    run("space.new", { machine, ...(folder ? { folder } : {}) });
+  });
 }
 
 /** The window's head says which overlay it's in (sure even after the window was replaced). After
@@ -332,7 +388,7 @@ export function forgetStalePopup() {
  *  terminal, and as the agent in focus changes under a terminal. Called with syncBuild. */
 export function syncPopup() {
   if (!POP || !popupOpen() || !officeShown()) return;
-  const key = JSON.stringify(popBody(mode()).content);
+  const key = JSON.stringify([popBody(mode()).content, popBar(mode())]);
   if (POP.key === null) { POP.key = key; return; } // known again after a reload: keep it as it is
   if (key !== POP.key) openPopup(mode());
 }
